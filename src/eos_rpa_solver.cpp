@@ -902,9 +902,11 @@ skyrme_rpa_density_6x6(const SkyrmeParams& p, const SkyrmeState& st, double q, d
     auto d2 = skyrme_d2H03(p, st.rho_n, st.rho_p);
     double Veff[2][2] = {{d2[0], d2[1]}, {d2[2], d2[3]}};
     if (include_q2_grad) {
+        // Davesne, Pastore & Navarro (arXiv:1402.4284v1 Eqs. (A5)-(A6); PRC 89, 044302 Eqs. (24)-(25)):
+        // q^2 coefficient is -(2 C_t^{Delta rho} + (1/2) C_t^tau) q^2.
         for (int i = 0; i < 2; ++i)
             for (int j = 0; j < 2; ++j)
-                Veff[i][j] += (-2.0 * Cdr[i][j] + 0.5 * A[i][j]) * q * q;
+                Veff[i][j] += -(2.0 * Cdr[i][j] + 0.5 * A[i][j]) * q * q;
     }
     double V[6][6] = {};
     int offs[2] = {0, 3};
@@ -996,8 +998,8 @@ SkyrmeRPAResp skyrme_rpa_nc(const SkyrmeParams& p, const SkyrmeState& st, double
         double fnn = H_eos[0] - 1.0 / std::max(Nn_T, 1e-30);
         double fnp = H_eos[1];
         double fpp = H_eos[3] - 1.0 / std::max(Np_T, 1e-30);
-        double dq_IS = (mode == 3) ? (-2.0 * c.C0_drho + 0.5 * c.C0_tau) * q * q : 0.0;
-        double dq_IV = (mode == 3) ? (-2.0 * c.C1_drho + 0.5 * c.C1_tau) * q * q : 0.0;
+        double dq_IS = (mode == 3) ? -(2.0 * c.C0_drho + 0.5 * c.C0_tau) * q * q : 0.0;
+        double dq_IV = (mode == 3) ? -(2.0 * c.C1_drho + 0.5 * c.C1_tau) * q * q : 0.0;
         Vnn = fnn + dq_IS + dq_IV;
         Vpp = fpp + dq_IS + dq_IV;
         Vnp = fnp + dq_IS - dq_IV;
@@ -1015,8 +1017,8 @@ SkyrmeRPAResp skyrme_rpa_nc(const SkyrmeParams& p, const SkyrmeState& st, double
         double k2_use_p = std::max(k2p_eff, k2p);
         double g0_sr = 0.25 * p.t0 * (2.0 * p.x0 - 1.0) + (1.0 / 24.0) * p.t3 * (2.0 * p.x3 - 1.0) * ra;
         double g1_sr = -0.25 * p.t0 - (1.0 / 24.0) * p.t3 * ra;
-        double dq_s0 = (mode == 0) ? (-2.0 * c.C0_ds + 0.5 * c.C0_T) * q * q : 0.0;
-        double dq_s1 = (mode == 0) ? (-2.0 * c.C1_ds + 0.5 * c.C1_T) * q * q : 0.0;
+        double dq_s0 = (mode == 0) ? -(2.0 * c.C0_ds + 0.5 * c.C0_T) * q * q : 0.0;
+        double dq_s1 = (mode == 0) ? -(2.0 * c.C1_ds + 0.5 * c.C1_T) * q * q : 0.0;
         double mom_nn = (c.C0_T + c.C1_T) * (2.0 * k2_use_n);
         double mom_pp = (c.C0_T + c.C1_T) * (2.0 * k2_use_p);
         double mom_np = (c.C0_T - c.C1_T) * (k2_use_n + k2_use_p);
@@ -1046,10 +1048,10 @@ double cc_Vcc(const SkyrmeParams& p, const SkyrmeState& st, double q, int channe
     k2_avg = std::max(k2_avg, k2_th);
     if (channel == 0) {
         return 2.0 * (-0.25 * p.t0 * (2.0 * p.x0 + 1.0) - (1.0 / 24.0) * p.t3 * (2.0 * p.x3 + 1.0) * ra
-                      + 2.0 * k2_avg * c.C1_tau + (-2.0 * c.C1_drho + 0.5 * c.C1_tau) * q * q);
+                      + 2.0 * k2_avg * c.C1_tau - (2.0 * c.C1_drho + 0.5 * c.C1_tau) * q * q);
     }
     return 2.0 * (-0.25 * p.t0 - (1.0 / 24.0) * p.t3 * ra
-                  + 2.0 * k2_avg * c.C1_T + (-2.0 * c.C1_ds + 0.5 * c.C1_T) * q * q);
+                  + 2.0 * k2_avg * c.C1_T - (2.0 * c.C1_ds + 0.5 * c.C1_T) * q * q);
 }
 
 // Charge-exchange CC RPA response (V^- and A^-) in asymmetric Skyrme matter
@@ -2460,6 +2462,13 @@ int main(int argc, char** argv) {
             double dmu_dr = (skyrme_eos(sly4, rho + hn, 0.0, hr.T).mu_n_nr
                            - skyrme_eos(sly4, rho - hn, 0.0, hr.T).mu_n_nr) / (2.0 * hn);
             double Sv_sly4 = hr.T / (rho * dmu_dr);
+            // Non-interacting neutron Fermi gas static susceptibility S_V^free(0) = F_{-1/2}/(2 F_{1/2}) = df12/f12
+            double h2m_n = (HBARC * HBARC) / (2.0 * M_N_EXACT);
+            double pref_f = (1.0 / (2.0 * PI * PI)) * std::pow(hr.T / h2m_n, 1.5);
+            double eta_free = invert_f12(rho / pref_f);
+            FDResult fdf = fd_integrals(eta_free);
+            double Sv_free = fdf.df12 / fdf.f12;
+            double shift_frac = (Sv_sly4 - Sv_free) / (Sv_vir - Sv_free);
             if (!first_v) out << ",\n";
             first_v = false;
             out << "    {\"T\": " << jnum(hr.T) << ", \"rho\": " << jnum(rho)
@@ -2467,8 +2476,11 @@ int main(int argc, char** argv) {
                 << ", \"b_n\": " << jnum(hr.bn) << ", \"b_a\": " << jnum(hr.ba)
                 << ", \"SV_virial\": " << jnum(Sv_vir)
                 << ", \"SA_virial\": " << jnum(Sa_vir)
+                << ", \"SV_free_gas\": " << jnum(Sv_free)
+                << ", \"SV_free_over_virial\": " << jnum(Sv_free / Sv_vir)
                 << ", \"SV_SLy4_HF_RPA\": " << jnum(Sv_sly4)
-                << ", \"SV_SLy4_over_virial\": " << jnum(Sv_sly4 / Sv_vir) << "}";
+                << ", \"SV_SLy4_over_virial\": " << jnum(Sv_sly4 / Sv_vir)
+                << ", \"sly4_interaction_shift_frac\": " << jnum(shift_frac) << "}";
         }
     }
     out << "\n  ]\n";

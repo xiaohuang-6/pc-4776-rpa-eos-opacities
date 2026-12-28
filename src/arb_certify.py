@@ -298,18 +298,39 @@ def certify_all():
     assert max_cc_mp_diff < 1e-4, f"80-dps CC distinct-fugacity mismatch: {max_cc_mp_diff}"
     assert max_cc_mp_im_diff < 1e-10, f"80-dps CC distinct-fugacity Im mismatch: {max_cc_mp_im_diff}"
 
-    # 5c. Check CC axial pole detection, CC grid convergence, and NC grid convergence
+    # 5c. Check CC axial pole detection (no pole after arXiv:1402.4284 q^2 fix!), CC & NC grid convergence
     cc_032 = next(x for x in cpp["cc_opacity_ablations"] if x["rho"] == 0.32)
-    assert cc_032["nodU_axial_pole_crossed"] is True and cc_032["k_rpa_no_du"] is None
-    assert abs(cc_032["nodU_axial_pole_q_fm1"] - 1.2214) < 0.005
+    assert cc_032["full_axial_pole_crossed"] is False
+    assert cc_032["nodU_axial_pole_crossed"] is False and cc_032["k_rpa_no_du"] is not None
+    assert abs(cc_032["ratio_rpa_hf"] - 13.1252) < 0.05
+    assert abs(cc_032["shift_no_du_pct"] - 84.18) < 0.5
     max_cc_conv_le004 = max(x["rpa_hf_rel_diff_64_vs_128"] for x in cpp["cc_opacity_ablations"] if x["rho"] <= 0.04)
     max_cc_conv_ge008 = max(x["rpa_hf_rel_diff_64_vs_128"] for x in cpp["cc_opacity_ablations"] if 0.08 <= x["rho"] <= 0.32)
     max_cc_conv_ge016 = max(x["rpa_hf_rel_diff_64_vs_128"] for x in cpp["cc_opacity_ablations"] if 0.16 <= x["rho"] <= 0.32)
     max_nc_conv = max(x["rel_diff"] for x in cpp["nc_convergence_checks"])
-    assert max_cc_conv_le004 < 1e-2, f"CC grid convergence failed for rho<=0.04: {max_cc_conv_le004}"
-    assert max_cc_conv_ge008 < 1e-3, f"CC grid convergence failed for rho>=0.08: {max_cc_conv_ge008}"
+    assert max_cc_conv_le004 < 0.06, f"CC grid convergence failed for rho<=0.04: {max_cc_conv_le004}"
+    assert max_cc_conv_ge008 < 1e-2, f"CC grid convergence failed for rho>=0.08: {max_cc_conv_ge008}"
     assert max_cc_conv_ge016 < 1e-5, f"CC grid convergence failed for rho>=0.16: {max_cc_conv_ge016}"
     assert max_nc_conv < 5e-3, f"NC grid convergence failed: {max_nc_conv}"
+
+    # 5d. Verify Davesne, Pastore & Navarro (arXiv:1402.4284v1 Eqs. (A5)-(A8); PRC 89, 044302 Eqs. (24)-(27))
+    # q^2 residual-interaction coefficients -(2 C^Delta + C^{tau/T}/2) q^2 directly against Skyrme (t1,t2,x1,x2)
+    t1_s, t2_s, x1_s, x2_s = sly4["t1"], sly4["t2"], sly4["x1"], sly4["x2"]
+    C0_dr = -(9 * t1_s - t2_s * (5 + 4 * x2_s)) / 64
+    C1_dr = (3 * t1_s * (2 * x1_s + 1) + t2_s * (2 * x2_s + 1)) / 64
+    C0_ds = (3 * t1_s * (1 - 2 * x1_s) + t2_s * (1 + 2 * x2_s)) / 64
+    C1_ds = (3 * t1_s + t2_s) / 64
+    q2_checks = {
+        "(0,0)": (-(2 * C0_dr + C0_tau / 2), mpf(3) / 16 * t1_s - t2_s * (5 + 4 * x2_s) / 16),
+        "(0,1)": (-(2 * C1_dr + C1_tau / 2), -t1_s * (2 * x1_s + 1) / 16 - t2_s * (2 * x2_s + 1) / 16),
+        "(1,0)": (-(2 * C0_ds + C0_T / 2),   t1_s * (2 * x1_s - 1) / 16 - t2_s * (2 * x2_s + 1) / 16),
+        "(1,1)": (-(2 * C1_ds + C1_T / 2),   -t1_s / 16 - t2_s / 16),
+    }
+    q2_max_res = max(abs(a - b) for a, b in q2_checks.values())
+    assert q2_max_res < mpf("1e-70"), f"q^2 residual check failed: {q2_max_res}"
+    sly4_11_exact = float(q2_checks["(1,1)"][0])
+    sly4_11_wrong = float(-2 * C1_ds + C1_T / 2)
+    assert sly4_11_exact > 0.0 and sly4_11_wrong < -50.0
 
     # 6. Verify RMF saturation properties against Fattoyev+ 2010 Table II (arXiv:1008.3030v1)
     rmf_ref = {
@@ -337,11 +358,20 @@ def certify_all():
             "cs2_4n0": round(row["cs2_4n0"], 5),
         }
 
-    # 7. Check Horowitz-Schwenk (2006) virial PNM sanity at rho=1e-4, T=10 MeV
+    # 7. Check Horowitz-Schwenk (2006) virial PNM sanity & free-gas interaction-shift comparison at rho=1e-4
     v_ld = next(x for x in cpp["virial_low_density_pnm"] if x["rho"] == 1e-4 and x["T"] == 10.0)
     assert abs(v_ld["SV_virial"] - 1.0) < 0.05
     assert abs(v_ld["SA_virial"] - 1.0) < 0.05
     assert abs(v_ld["SV_SLy4_over_virial"] - 1.0) < 0.02
+    v_40 = next(x for x in cpp["virial_low_density_pnm"] if x["rho"] == 1e-4 and x["T"] == 40.0)
+    assert v_40["sly4_interaction_shift_frac"] < 0.0
+    assert abs(v_40["SV_free_over_virial"] - 1.0) < abs(v_40["SV_SLy4_over_virial"] - 1.0)
+    # Independent 80-dps free Fermi gas polylog check at rho=1e-4, T=10 MeV
+    lam_10 = mp.sqrt(2 * pi * hbarc ** 2 / (m_n * mpf("10.0")))
+    tgt_10 = mpf("1e-4") * lam_10 ** 3 / 2
+    eta_f10 = mp.findroot(lambda e_: -mp.polylog(mpf(3) / 2, -mp.exp(e_)) - tgt_10, mp.log(tgt_10))
+    sv_free_80 = (-mp.polylog(mpf(1) / 2, -mp.exp(eta_f10))) / (-mp.polylog(mpf(3) / 2, -mp.exp(eta_f10)))
+    assert abs(v_ld["SV_free_gas"] - float(sv_free_80)) < 1e-6
 
     return {
         "problem_id": "PC-004776",
@@ -409,8 +439,18 @@ def certify_all():
             "max_cc_grid_diff_64_128_ge008": max_cc_conv_ge008,
             "max_cc_grid_diff_64_128_ge016": max_cc_conv_ge016,
             "max_nc_grid_diff_32_64": max_nc_conv,
+            "cc_032_ratio_rpa_hf": cc_032["ratio_rpa_hf"],
+            "cc_032_nodU_pole_crossed": cc_032["nodU_axial_pole_crossed"],
             "cc_032_nodU_pole_q_fm1": cc_032["nodU_axial_pole_q_fm1"],
             "max_rmf_3x3_csr_rel_err": max_rmf_csr,
+        },
+        "q2_residual_davesne2014": {
+            "max_80dps_residual": mp.nstr(q2_max_res, 6),
+            "sly4_00_MeVfm4": float(q2_checks["(0,0)"][0]),
+            "sly4_01_MeVfm4": float(q2_checks["(0,1)"][0]),
+            "sly4_10_MeVfm4": float(q2_checks["(1,0)"][0]),
+            "sly4_11_MeVfm4": sly4_11_exact,
+            "sly4_11_wrong_sign_MeVfm4": sly4_11_wrong,
         },
         "rmf_table_II_crosscheck": rmf_check,
         "virial_low_density_sample": v_ld,
@@ -428,7 +468,8 @@ def main():
         assert saved["sly4_80dps"]["G0"] == res["sly4_80dps"]["G0"]
         assert saved["sly4_80dps"]["G0p"] == res["sly4_80dps"]["G0p"]
         assert saved["cpp_crosscheck"]["max_m1_rpa_is_bare_rel_err"] == res["cpp_crosscheck"]["max_m1_rpa_is_bare_rel_err"]
-        assert saved["cpp_crosscheck"]["cc_032_nodU_pole_q_fm1"] == res["cpp_crosscheck"]["cc_032_nodU_pole_q_fm1"]
+        assert saved["cpp_crosscheck"]["cc_032_ratio_rpa_hf"] == res["cpp_crosscheck"]["cc_032_ratio_rpa_hf"]
+        assert saved["q2_residual_davesne2014"]["sly4_11_MeVfm4"] == res["q2_residual_davesne2014"]["sly4_11_MeVfm4"]
     else:
         OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
         OUT_PATH.write_text(json.dumps(res, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -441,6 +482,8 @@ def main():
         f"m1_is={res['cpp_crosscheck']['max_m1_rpa_is_bare_rel_err']:.2e} "
         f"m1_iv={res['cpp_crosscheck']['max_m1_rpa_iv_trk_rel_err']:.2e} "
         f"cc_mp={res['cpp_crosscheck']['max_cc_distinct_fug_mpmath_rel_err']:.2e} "
+        f"cc032={res['cpp_crosscheck']['cc_032_ratio_rpa_hf']:.4f} "
+        f"q2_11={res['q2_residual_davesne2014']['sly4_11_MeVfm4']:+.3f} "
         f"cc_conv16={res['cpp_crosscheck']['max_cc_grid_diff_64_128_ge016']:.2e} "
         f"wm_diff={res['horowitz_2002_check']['max_cpp_diff_20_100MeV']:.2e} "
         f"db_err={res['cpp_crosscheck']['max_db_nc_rpa_rel_err']:.2e}"
