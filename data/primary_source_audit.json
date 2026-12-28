@@ -1,0 +1,247 @@
+{
+  "checked_by_calculation": [
+    {
+      "abs_tol": 0.01,
+      "claim": "Linear O(E/M) slope of R(nubar_e) for g_A=1.260, F_2=3.706",
+      "computed_value": -7.2177136,
+      "id": "CALC-1",
+      "locator": "Eq. (24), p. 5",
+      "note": "Exact agreement with printed -7.22e.",
+      "printed_value": -7.22,
+      "residual": 0.0022864000000000217,
+      "source": "arXiv:astro-ph/0109209v2",
+      "status": "match",
+      "unit": "1"
+    },
+    {
+      "abs_tol": 0.01,
+      "claim": "Linear O(E/M) slope of R(nu_e) for g_A=1.260, F_2=3.706",
+      "computed_value": 1.013785,
+      "id": "CALC-2",
+      "locator": "Eq. (25), p. 5",
+      "note": "Exact agreement with printed +1.01e.",
+      "printed_value": 1.01,
+      "residual": 0.0037849999999999273,
+      "source": "arXiv:astro-ph/0109209v2",
+      "status": "match",
+      "unit": "1"
+    },
+    {
+      "abs_tol": 0.5,
+      "claim": "Linear Eq. (24) R(nubar_e) reduction at E_nu = 20 MeV vs prose '~15%' (all-orders PDG 2024 gives 13.90%)",
+      "computed_value": 15.379,
+      "id": "CALC-3",
+      "locator": "Eq. (24) & Sec. III.F, p. 5",
+      "note": "Exact all-orders Eq. (22) (g_A=1.2754) gives 13.9% due to O(e^2) recoil terms.",
+      "printed_value": 15.0,
+      "residual": 0.37899999999999956,
+      "source": "arXiv:astro-ph/0109209v2",
+      "status": "match",
+      "unit": "%"
+    },
+    {
+      "abs_tol": 1.0,
+      "claim": "NL3 saturation incompressibility K_0",
+      "computed_value": 271.539,
+      "id": "CALC-4",
+      "locator": "Table II, p. 4",
+      "note": "",
+      "printed_value": 271.5,
+      "residual": 0.03899999999998727,
+      "source": "arXiv:1008.3030v1",
+      "status": "match",
+      "unit": "MeV"
+    },
+    {
+      "abs_tol": 1.0,
+      "claim": "FSU saturation symmetry-energy slope L",
+      "computed_value": 60.517,
+      "id": "CALC-5",
+      "locator": "Table II, p. 4",
+      "note": "",
+      "printed_value": 60.5,
+      "residual": 0.017000000000003013,
+      "source": "arXiv:1008.3030v1",
+      "status": "match",
+      "unit": "MeV"
+    },
+    {
+      "abs_tol": 1.0,
+      "claim": "IU-FSU saturation symmetry-energy slope L",
+      "computed_value": 47.206,
+      "id": "CALC-6",
+      "locator": "Table II, p. 4",
+      "note": "",
+      "printed_value": 47.2,
+      "residual": 0.006000000000000227,
+      "source": "arXiv:1008.3030v1",
+      "status": "match",
+      "unit": "MeV"
+    },
+    {
+      "abs_tol": 0.5,
+      "claim": "SLy4 saturation incompressibility K_0",
+      "computed_value": 229.897,
+      "id": "CALC-7",
+      "locator": "Table II (SLy4 row)",
+      "note": "",
+      "printed_value": 229.91,
+      "residual": -0.01300000000000523,
+      "source": "arXiv:1202.3902v2",
+      "status": "match",
+      "unit": "MeV"
+    },
+    {
+      "abs_tol": 0.5,
+      "claim": "SLy4 symmetry-energy slope L",
+      "computed_value": 45.961,
+      "id": "CALC-8",
+      "locator": "Table II (SLy4 row)",
+      "note": "",
+      "printed_value": 45.94,
+      "residual": 0.021000000000000796,
+      "source": "arXiv:1202.3902v2",
+      "status": "match",
+      "unit": "MeV"
+    },
+    {
+      "abs_tol": 1.0,
+      "claim": "NRAPR saturation K_0 recomputed from rounded Table VI parameters (alpha=0.14)",
+      "computed_value": 214.561,
+      "id": "CALC-9",
+      "locator": "Table VI vs Table VII (NRAPR)",
+      "note": "Tests whether 2-decimal rounding of NRAPR alpha in Table VI reproduces Table VII.",
+      "printed_value": 225.65,
+      "residual": -11.088999999999999,
+      "source": "arXiv:1202.3902v2",
+      "status": "discrepancy",
+      "unit": "MeV"
+    },
+    {
+      "abs_tol": 0.001,
+      "claim": "Printed Eq. (54) RHS vs dimensionless c_s^2 for SLy4 at rho_0",
+      "computed_value": 25.54414,
+      "id": "CALC-10",
+      "locator": "Eq. (54), p. 27 (PDF-verified image)",
+      "note": "GENUINE PDF TYPO: Eq. (54) prints v_s = (hbar^2 k_F^2 / 3M)(1+F0)/(1+F1/3) [MeV], missing ^2 on v_s and factor 1/M (factor 938.92x).",
+      "printed_value": 0.02721,
+      "residual": 25.51693,
+      "source": "arXiv:1202.3902v2",
+      "status": "discrepancy",
+      "unit": "dimensionless vs MeV"
+    },
+    {
+      "abs_tol": 0.001,
+      "claim": "SLy4 SNM G_0 from printed Eq. (55) (x3-1) vs exact Skyrme G_0 (2*x3-1)",
+      "computed_value": -1.478343,
+      "id": "CALC-11",
+      "locator": "Eq. (55), p. 28 (PDF-verified image)",
+      "note": "GENUINE PDF TYPO: Eq. (55) prints (x_{3i}-1) instead of (2 x_{3i}-1), violating the Pauli forward-scattering sum rule by -N0 t3 x3 rho^alpha/24.",
+      "printed_value": 1.109168,
+      "residual": -2.587511,
+      "source": "arXiv:1202.3902v2",
+      "status": "discrepancy",
+      "unit": "1"
+    },
+    {
+      "abs_tol": 0.001,
+      "claim": "SLy4 SNM G_0' from printed Eq. (56) vs exact Skyrme G_0' (and Eq. (59) consistency)",
+      "computed_value": 1.297043,
+      "id": "CALC-12",
+      "locator": "Eq. (56), p. 28 (PDF-verified image)",
+      "note": "GENUINE PDF TYPO: Eq. (56) prints -(t1/8)(2x1+1)+(t2/8)(2x2+1) instead of -(t1/8)+(t2/8), contradicting Eq. (59) three lines below it.",
+      "printed_value": -0.133699,
+      "residual": 1.430742,
+      "source": "arXiv:1202.3902v2",
+      "status": "discrepancy",
+      "unit": "1"
+    },
+    {
+      "abs_tol": 0.08,
+      "claim": "Table I full (S+P wave) b_n + b_a at T = 20 MeV vs pure S-wave -2^{-3/2} (P-wave shift +0.062 expected)",
+      "computed_value": -0.292,
+      "id": "CALC-13",
+      "locator": "Eq. (15) & Table I, p. 3",
+      "note": "Consistent with expected P-wave contribution (+0.0616) at T = 20 MeV; not an error in HS06.",
+      "printed_value": -0.3536,
+      "residual": 0.061600000000000044,
+      "source": "arXiv:nucl-th/0605013v2",
+      "status": "match",
+      "unit": "1"
+    },
+    {
+      "abs_tol": 1e-06,
+      "claim": "Long-wavelength virial S_V(0) at T=20 MeV, n=0.01 fm^-3",
+      "computed_value": 1.11716603,
+      "id": "CALC-14",
+      "locator": "Eq. (21), p. 3",
+      "note": "",
+      "printed_value": 1.11716603,
+      "residual": 0.0,
+      "source": "arXiv:nucl-th/0605013v2",
+      "status": "match",
+      "unit": "1"
+    }
+  ],
+  "discrepancy_ids": [
+    "CALC-9",
+    "CALC-10",
+    "CALC-11",
+    "CALC-12"
+  ],
+  "manual_reading_only": [
+    {
+      "id": "MAN-1",
+      "locator": "Nature 589, 29-39 (2021)",
+      "scope": "Problem origin: core-collapse supernova explosion theory review emphasizing coupled EOS and neutrino-opacity microphysics.",
+      "source": "arXiv:2009.14157v3"
+    },
+    {
+      "id": "MAN-2",
+      "locator": "Abstract & Sec. I, pp. 1-2",
+      "scope": "Lin, Steiner & Margueron (2023): virial+Skyrme HF+RPA opacity uncertainty quantification showing spin/spin-isospin residual interaction sensitivity.",
+      "source": "arXiv:2207.05927v2"
+    },
+    {
+      "id": "MAN-3",
+      "locator": "Abstract, p. 1",
+      "scope": "Janka (2026) Ann. Rev. Nucl. Part. Sci.: restates nuclear EOS and neutrino opacity/flavor transport as open uncertainties in 3D CCSN modeling.",
+      "source": "arXiv:2502.14836v3"
+    },
+    {
+      "id": "MAN-4",
+      "locator": "Abstract, p. 1",
+      "scope": "Mezzacappa (2026) Class. Quantum Grav. topical review: restates microphysical neutrino opacities and EOS consistency as open next-decade priorities.",
+      "source": "arXiv:2604.24970v1"
+    },
+    {
+      "id": "MAN-5",
+      "locator": "PRD 58, 013009 (1998); PRC 59, 2888 (1999)",
+      "scope": "Reddy, Prakash, Lattimer (& Pons): foundational relativistic and non-relativistic HF+RPA neutrino-opacity formalism used as reference architecture.",
+      "source": "arXiv:astro-ph/9710115v1 & astro-ph/9811294v1"
+    },
+    {
+      "id": "MAN-6",
+      "locator": "PRC 95, 045807 (2017)",
+      "scope": "Roberts & Reddy: relativistic CC absorption/emission including mean-field shifts, weak magnetism, and arbitrary degeneracy.",
+      "source": "arXiv:1612.02764v2"
+    },
+    {
+      "id": "MAN-7",
+      "locator": "Eq. (B4), Eqs. (C1)-(C3), p. 11",
+      "scope": "Pastore+ (2012): Skyrme zero-range + momentum-dependent + tensor RPA coefficients W_1, W_2 in neutron matter.",
+      "source": "arXiv:1207.4006v1"
+    },
+    {
+      "id": "MAN-8",
+      "locator": "PRC 83, 065808; RMP 89, 015007; PRC 101, 025804",
+      "scope": "Shen-Horowitz-O'Connor (2011) RMF+virial EOS, Oertel+ (2017) EOS review, and Fischer+ (2020) PNS inverse neutron decay & CC opacity evolution.",
+      "source": "arXiv:1103.5174v2, 1610.03361v1, 1804.10890v2"
+    }
+  ],
+  "n_checked_by_calculation": 14,
+  "n_discrepancies": 4,
+  "n_manual_reading_only": 8,
+  "n_matches": 10,
+  "problem_id": "PC-004776"
+}

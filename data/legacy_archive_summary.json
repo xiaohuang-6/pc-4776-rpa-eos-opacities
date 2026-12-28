@@ -1,0 +1,78 @@
+{
+  "classification": "synthetic_dimensionless_placeholder_not_physical_rpa",
+  "count_ratio_gt_1": 3674,
+  "count_ratio_le_1": 4518,
+  "dressed_over_bare_max": 5.9418334682,
+  "dressed_over_bare_min": 0.313118335,
+  "exact_bare_integral": 5.83,
+  "legacy_is_synthetic_toy": true,
+  "legacy_solve_cpp_sha256": "77ed524c54c6a5517a4bdb4c3bb4e0913df9c607fa550957b9c2449c584a1c43",
+  "max_abs_16row_replay_diff": 4.0475711671206227e-10,
+  "max_abs_bare_minus_5p83": 0.0,
+  "max_abs_inverse_consistency": 1.0265122085684197e-10,
+  "max_abs_ratio_consistency": 1.3344791938152412e-10,
+  "physics_ingredient_checks": {
+    "detailed_balance": false,
+    "eos_thermodynamics": false,
+    "explicit_synthetic_disclaimer_in_readme": true,
+    "fermi_dirac": false,
+    "lindhard_polarization": false,
+    "mass_splitting_delta_m_np": false,
+    "weak_magnetism_or_recoil": false
+  },
+  "problem_id": "PC-004776",
+  "random_coupling_range": [
+    -0.8,
+    1.2
+  ],
+  "spurious_peak_enhancement_at_f1_cu_m0p8": 25.000000000000014,
+  "summary_findings": [
+    "Legacy solve.cpp evaluates only a synthetic 1D angular toy integral with hardcoded g_A^2 = 1.61 and random couplings c_u, c_v in [-0.8, 1.2].",
+    "All 8,192 rows return constant bare rate out1 = 5.83 (exact integral (1/2) int_{-1}^1 [(1+y) + 1.61(3-y)] dy = 1 + 4.83 = 5.83).",
+    "Negative random couplings approach -0.8 with f(y=1)=1, generating unphysical enhancements up to factor 25 at y=1 (observed ratio max > 12 in task 0) without any Fermi surface, Lindhard polarization, EOS, Landau consistency, detailed balance, mass splitting, or recoil/weak magnetism.",
+    "No numbers from the legacy toy archive are used as physical PC-4776 results; this repository replaces it with full self-consistent Skyrme HF+RPA, RMF Dirac-RPA, and Horowitz-Schwenk virial calculations."
+  ],
+  "tasks": [
+    {
+      "count_ratio_gt_1": 940,
+      "max_abs_bare_minus_5p83": 0.0,
+      "n_rows": 2048,
+      "ratio_max": 5.9418334682,
+      "ratio_min": 0.313118335,
+      "scan_z": 0.5,
+      "sha256": "a1af7ab2043a35e32fa4a5bbb27321f6654ae9e7340dd5900267618332f44f93",
+      "task": 0
+    },
+    {
+      "count_ratio_gt_1": 911,
+      "max_abs_bare_minus_5p83": 0.0,
+      "n_rows": 2048,
+      "ratio_max": 3.1692598499,
+      "ratio_min": 0.4453121491,
+      "scan_z": 1.5,
+      "sha256": "518a5227a148dd3ab0eb1e87f6a1066346848a2e1d46f6134ca4ba93e4ff1dcf",
+      "task": 1
+    },
+    {
+      "count_ratio_gt_1": 934,
+      "max_abs_bare_minus_5p83": 0.0,
+      "n_rows": 2048,
+      "ratio_max": 2.5194827441,
+      "ratio_min": 0.5357209827,
+      "scan_z": 2.5,
+      "sha256": "671737e4ee71e108813e90940d7b558105daadfbc123bd58a405a1f13d64c3b8",
+      "task": 2
+    },
+    {
+      "count_ratio_gt_1": 889,
+      "max_abs_bare_minus_5p83": 0.0,
+      "n_rows": 2048,
+      "ratio_max": 2.0042414778,
+      "ratio_min": 0.5905908825,
+      "scan_z": 3.5,
+      "sha256": "4016cc10dca8f66fd2da224cc8effa839d9cf0487bb70af4d283430201a7c144",
+      "task": 3
+    }
+  ],
+  "total_rows": 8192
+}

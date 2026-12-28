@@ -1,0 +1,6 @@
+src/eos_rpa_solver
+__pycache__/
+*.pyc
+*.pyo
+*.o
+.DS_Store

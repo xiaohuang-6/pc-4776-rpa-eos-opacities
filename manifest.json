@@ -1,0 +1,83 @@
+{
+  "files": {
+    ".gitignore": {
+      "bytes": 58,
+      "sha256": "8c5ee1d760a94b1e68b2fb16fbcb14d82addecd71a435d347bb6a16abbc7157a"
+    },
+    "LICENSE": {
+      "bytes": 872,
+      "sha256": "03936c618367aada017fdb43bb320e5ff4bd0b4f845413ef1519ea5afec3b2f1"
+    },
+    "README.md": {
+      "bytes": 5907,
+      "sha256": "718f17f10307e24d68c3ee0534635fe86619c54b1838a10395862515793df0dc"
+    },
+    "data/arb_cert_results.json": {
+      "bytes": 3274,
+      "sha256": "e6a617b46edcb8723e2875080cbed4a603aaf42954fd5f8553bfe1aa00f4b5bf"
+    },
+    "data/eos_rpa_results.json": {
+      "bytes": 115749,
+      "sha256": "60d7b2384356666517bc80f370e4514fbd77613ad470eb06a1d22ed14d8a5fd0"
+    },
+    "data/legacy_archive_summary.json": {
+      "bytes": 3037,
+      "sha256": "e50987507816fcdb62422b5866b6e6766a5e7d978aa60fd663ffd830ff001d6c"
+    },
+    "data/primary_source_audit.json": {
+      "bytes": 8662,
+      "sha256": "30a06c89a19019dcc5dace75077f727dc43587f27c057fad1225865cc02e681e"
+    },
+    "data/symbolic_proofs.json": {
+      "bytes": 10127,
+      "sha256": "6c9e57847685b26cd9421bef33387fa51b9ea5d08d62de6801ad052d455e67bd"
+    },
+    "log.md": {
+      "bytes": 5220,
+      "sha256": "9dff21580f2c07514589cc81163a839775095f0ca833d84aba95bee38a4ce2da"
+    },
+    "proof.md": {
+      "bytes": 21330,
+      "sha256": "87da55800b0ebf2e4ba7bad3368a55369237bdb7558a1cc9489e158888ecad5b"
+    },
+    "src/arb_certify.py": {
+      "bytes": 16806,
+      "sha256": "a634911d1005cb8ba7624953efbdd3a4eabbe85d6638dd877c2987426f749761"
+    },
+    "src/audit_legacy.py": {
+      "bytes": 9617,
+      "sha256": "79f7e37c4d1a84de3b00be39ad9b67e49341480eaab824b6f1c1ba502f625b53"
+    },
+    "src/audit_primary_sources.py": {
+      "bytes": 10976,
+      "sha256": "84d399f347495659c240a46394d2280ab26720b0897a72460daa3eea80999e20"
+    },
+    "src/build_manifest.py": {
+      "bytes": 2889,
+      "sha256": "bfc4023ded7120a3b518fc18a038cbef890739ade760d82e18b46ed94fa343b6"
+    },
+    "src/eos_rpa_solver.cpp": {
+      "bytes": 114563,
+      "sha256": "e4d9acfbb657a2958a088b3d843b96b111bc0a1f2cc787c95936a98300ed9e4a"
+    },
+    "src/exact_symbolic_proofs.py": {
+      "bytes": 46375,
+      "sha256": "d35927f2ed112939b7d7a70b9a7dc304c36e3425e55a7500371694d62074818c"
+    },
+    "src/tamper_suite.py": {
+      "bytes": 10847,
+      "sha256": "d178de89f9967a9038a91d9c32ef91778459af96cfc6357d8d984547fee10b6c"
+    },
+    "trace/events.jsonl": {
+      "bytes": 2036,
+      "sha256": "c4c6bfcd7f1dfdf5bfcfffb4ece1397a4c5277b847573f472de7f20f8f157f0e"
+    },
+    "verify.sh": {
+      "bytes": 2924,
+      "sha256": "e0a57f774a13e6c1a635a1299f8072a9115defb75f27aa23c4fdf368d4f66b1f"
+    }
+  },
+  "n_files": 19,
+  "problem_id": "PC-004776",
+  "schema": "pc-manifest/1"
+}
