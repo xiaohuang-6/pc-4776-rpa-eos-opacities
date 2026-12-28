@@ -593,7 +593,7 @@ std::complex<double> lindhard_cc_nr(double q, double omega_eff, double inv_2mn, 
             }
             return sum;
         };
-        double re_pi = -(m_over_h2 / (2.0 * PI * PI * q)) * (part(eta_n, +1.0) + part(eta_p, -1.0));
+        double re_pi = -(m_over_h2 / (2.0 * PI * PI * q)) * (part(eta_n, -1.0) + part(eta_p, +1.0));
         return {re_pi, im_pi};
     }
 
@@ -702,10 +702,155 @@ std::complex<double> lindhard_cc_nr(double q, double omega_eff, double inv_2mn, 
         }
         return -(0.5 / inv_b) / (2.0 * PI * PI * q) * sum;
     };
-    // Note: in Pi_{np}^R(q, w) = -2 int [f_n(k)/(w + e_n(k) - e_p(k+q)) - f_p(k)/(w + e_n(k-q) - e_p(k))]
-    // = -(m_p*/(2 pi^2 q)) int k f_n ln|(w + e_n - e_p(-))/(w + e_n - e_p(+))| + (m_n*/(2 pi^2 q)) int k f_p ln|(-w + e_p - e_n(-))/(-w + e_p - e_n(+))|
+    // Note: in Pi_{np}^R(q, w) = +2 int [f_n(k)/(w + e_n(k) - e_p(k+q)) - f_p(k)/(w + e_n(k-q) - e_p(k))]
+    // = -(m_p*/(2 pi^2 q)) int k f_n ln|(w + e_n - e_p(+))/(w + e_n - e_p(-))| - (m_n*/(2 pi^2 q)) int k f_p ln|(-w + e_p - e_n(+))/(-w + e_p - e_n(-))|
+    // Equal-mass limit: eta_n gets -omega_eff (sgn_w = -1) and eta_p gets +omega_eff (sgn_w = +1).
     double re_pi = re_part(inv_2mn, inv_2mp, eta_n, +omega_eff) + re_part(inv_2mp, inv_2mn, eta_p, -omega_eff);
     return {re_pi, im_pi};
+}
+
+// Generalized finite-T non-relativistic Lindhard moments (Pi_0, Pi_1, Pi_2, Pi_11, Pi_12, Pi_4)
+// in the symmetric (k - q/2, k + q/2) frame for exact current-coupled Skyrme HF+RPA in S=0.
+// Continuity identities (with m_h2 = m_q*/hbar^2 = 0.5/inv_2m):
+//   Pi_1  = (m_h2 * omega / q) * Pi_0
+//   Pi_11 = (m_h2 * omega / q) * Pi_1 - m_h2 * rho_q
+//   Pi_12 = (m_h2 * omega / q) * Pi_2
+// Units: Pi_0 [fm^-3 MeV^-1], Pi_2 [fm^-5 MeV^-1], Pi_4 [fm^-7 MeV^-1].
+std::array<std::array<std::complex<double>, 3>, 3>
+lindhard_density_moments(double q, double omega, double inv_2m, double eta, double T,
+                         double rho_q, double tau_q) {
+    using C = std::complex<double>;
+    double m_h2 = 0.5 / inv_2m;
+    double q2_2m = inv_2m * q * q;
+    double vq = 2.0 * inv_2m * q;
+    double w_abs = std::fabs(omega);
+    double sgn_im = (omega > 0.0) ? 1.0 : ((omega < 0.0) ? -1.0 : 0.0);
+    double im0 = 0.0, im2 = 0.0, im4 = 0.0;
+    if (sgn_im != 0.0) {
+        double em = (w_abs - q2_2m) * (w_abs - q2_2m) / (4.0 * q2_2m);
+        double shift = w_abs / (2.0 * inv_2m) - 0.25 * q * q;
+        im0 = sgn_im * (-(m_h2 * m_h2 * T) / (2.0 * PI * q)
+                        * (log1p_exp(eta - em / T) - log1p_exp(eta - (em + w_abs) / T)));
+        double u_max = std::max(45.0 * T, (std::max(0.0, eta) + 45.0) * T - em);
+        if (u_max < 2.0 * T) u_max = 2.0 * T;
+        const auto& q48 = gl48();
+        double half = 0.5 * u_max;
+        double s2 = 0.0, s4 = 0.0;
+        for (std::size_t i = 0; i < q48.x.size(); ++i) {
+            double e1 = em + half * (q48.x[i] + 1.0);
+            double wt = half * q48.w[i];
+            double df = fermi_dirac(e1 / T - eta) - fermi_dirac((e1 + w_abs) / T - eta);
+            double k2_on = e1 / inv_2m + shift;
+            s2 += wt * df * k2_on;
+            s4 += wt * df * k2_on * k2_on;
+        }
+        double pref_im = -(m_h2 * m_h2) / (2.0 * PI * q);
+        im2 = sgn_im * pref_im * s2;
+        im4 = sgn_im * pref_im * s4;
+    }
+
+    double k_hi = std::sqrt((std::max(0.0, eta) + 45.0) * T / inv_2m);
+    double kp = std::fabs(w_abs / vq + 0.5 * q);
+    double km = std::fabs(w_abs / vq - 0.5 * q);
+    double kh = std::max({k_hi, kp + 1.5, km + 1.5, 4.0 * q});
+    std::vector<double> pts = {0.0, kh};
+    if (km > 1e-12 && km < kh) pts.push_back(km);
+    if (kp > 1e-12 && kp < kh) pts.push_back(kp);
+    std::sort(pts.begin(), pts.end());
+    std::vector<double> bpts;
+    for (double v : pts) if (bpts.empty() || v - bpts.back() > 1e-10) bpts.push_back(v);
+
+    const auto& q48 = gl48();
+    double r0 = 0.0, r2 = 0.0, r4 = 0.0;
+    for (std::size_t s = 0; s + 1 < bpts.size(); ++s) {
+        double L = bpts[s], R = bpts[s + 1];
+        for (std::size_t i = 0; i < q48.x.size(); ++i) {
+            double t = 0.5 * (q48.x[i] + 1.0);
+            double jac = 6.0 * t * (1.0 - t);
+            double k = L + (R - L) * t * t * (3.0 - 2.0 * t);
+            double fk = fermi_dirac(inv_2m * k * k / T - eta);
+            if (fk < 1e-16) continue;
+            double n1 = std::fabs(q2_2m + vq * k - w_abs);
+            double d1 = std::fabs(q2_2m - vq * k - w_abs);
+            double n2 = std::fabs(q2_2m + vq * k + w_abs);
+            double d2 = std::fabs(q2_2m - vq * k + w_abs);
+            double ln1 = (n1 > 1e-300 && d1 > 1e-300) ? std::log(n1 / d1) : 0.0;
+            double ln2 = (n2 > 1e-300 && d2 > 1e-300) ? std::log(n2 / d2) : 0.0;
+            double k2 = k * k;
+            double K1 = k2 + w_abs / (2.0 * inv_2m) - 0.25 * q * q;
+            double K2 = k2 - w_abs / (2.0 * inv_2m) - 0.25 * q * q;
+            double wt = 0.5 * q48.w[i] * (R - L) * jac * k * fk;
+            r0 += wt * (ln1 + ln2);
+            r2 += wt * (K1 * ln1 + K2 * ln2);
+            r4 += wt * (K1 * K1 * ln1 + K2 * K2 * ln2);
+        }
+    }
+    double pref = -(m_h2 / (2.0 * PI * PI * q));
+    C p0(pref * r0, im0);
+    C p2(pref * r2 - 2.0 * m_h2 * rho_q, im2);
+    C p4(pref * r4 - 2.0 * m_h2 * (2.0 * tau_q - 0.5 * q * q * rho_q), im4);
+    double fac = m_h2 * omega / q;
+    C p1 = fac * p0;
+    C p11 = fac * p1 - m_h2 * rho_q;
+    C p12 = fac * p2;
+    return {{{p0, p1, p2}, {p1, p11, p12}, {p2, p12, p4}}};
+}
+
+// Partial-pivoting 6x6 complex solver for X in M * X = B
+std::array<std::array<std::complex<double>, 6>, 6>
+solve_6x6_complex(std::array<std::array<std::complex<double>, 6>, 6> M,
+                  std::array<std::array<std::complex<double>, 6>, 6> B) {
+    using C = std::complex<double>;
+    for (int col = 0; col < 6; ++col) {
+        int piv = col;
+        double best = std::abs(M[col][col]);
+        for (int r = col + 1; r < 6; ++r) {
+            double v = std::abs(M[r][col]);
+            if (v > best) { best = v; piv = r; }
+        }
+        if (best < 1e-24) {
+            M[col][col] = C(1e-24, 0.0);
+        } else if (piv != col) {
+            std::swap(M[col], M[piv]);
+            std::swap(B[col], B[piv]);
+        }
+        C diag = M[col][col];
+        for (int j = col; j < 6; ++j) M[col][j] /= diag;
+        for (int j = 0; j < 6; ++j) B[col][j] /= diag;
+        for (int r = 0; r < 6; ++r) {
+            if (r == col) continue;
+            C f = M[r][col];
+            for (int j = col; j < 6; ++j) M[r][j] -= f * M[col][j];
+            for (int j = 0; j < 6; ++j) B[r][j] -= f * B[col][j];
+        }
+    }
+    return B;
+}
+
+// Second derivatives d^2(H_0 + H_3) / (d rho_q d rho_q')
+std::array<double, 4> skyrme_d2H03(const SkyrmeParams& p, double rho_n, double rho_p) {
+    auto U03 = [&](double rn, double rp) {
+        double r = rn + rp;
+        double ra = std::pow(r, p.alpha);
+        double B3 = (2.0 + p.x3) * r * r - (2.0 * p.x3 + 1.0) * (rn * rn + rp * rp);
+        double d3r = (p.t3 / 24.0) * p.alpha * (ra / r) * B3;
+        double un = 0.5 * p.t0 * ((2.0 + p.x0) * r - (2.0 * p.x0 + 1.0) * rn)
+                  + d3r + (p.t3 / 12.0) * ra * ((2.0 + p.x3) * r - (2.0 * p.x3 + 1.0) * rn);
+        double up = 0.5 * p.t0 * ((2.0 + p.x0) * r - (2.0 * p.x0 + 1.0) * rp)
+                  + d3r + (p.t3 / 12.0) * ra * ((2.0 + p.x3) * r - (2.0 * p.x3 + 1.0) * rp);
+        return std::array<double, 2>{un, up};
+    };
+    double hn = 1e-5 * std::max(rho_n, 1e-6);
+    double hp = 1e-5 * std::max(rho_p, 1e-6);
+    auto u1 = U03(rho_n + hn, rho_p);
+    auto u2 = U03(rho_n - hn, rho_p);
+    auto u3 = U03(rho_n, rho_p + hp);
+    auto u4 = U03(rho_n, rho_p - hp);
+    double vnn = (u1[0] - u2[0]) / (2.0 * hn);
+    double vpn = (u1[1] - u2[1]) / (2.0 * hn);
+    double vnp = (u3[0] - u4[0]) / (2.0 * hp);
+    double vpp = (u3[1] - u4[1]) / (2.0 * hp);
+    return {vnn, 0.5 * (vnp + vpn), 0.5 * (vnp + vpn), vpp};
 }
 
 // Compute static finite-T EOS Hessian d(mu_q)/d(rho_q') for exact CSR verification
@@ -725,45 +870,92 @@ std::array<double, 4> skyrme_hessian_T(const SkyrmeParams& p, double rho_n, doub
 
 // 2x2 coupled asymmetric Skyrme RPA (density S=0 or spin S=1) at finite (q, omega, T)
 // Returns (S_nn, S_np, S_pp) normalized such that for free gas S_nn = -Im(Pi_n)/(pi*(1-exp(-beta*w))).
-// Modes: 0 = full momentum-dependent W1(q)+W2*(k1-k2)^2 (using exact Landau-level effective W_L
-// with finite-q gradient term), 1 = Landau-limit (q=0 residual), 2 = HF mean-field only, 3 = drop F1 ablation.
 struct SkyrmeRPAResp {
     double S_nn, S_pp, S_np; // [fm^-3 MeV^-1]
     double S_V_nc;           // cVn^2 Snn + 2 cVn cVp Snp + cVp^2 Spp
 };
 
-// Evaluate 2x2 Skyrme RPA structure factors S_{qq'}(q, omega)
+// Evaluate 6x6 current-coupled asymmetric Skyrme HF+RPA in the density channel (S=0).
+// include_current=true includes -j^2 coupling (restoring bare-mass m_1^{IS} and TRK m_1^{IV});
+// include_current=false omits -j^2 coupling (leaving m_1^{IS} enhanced by ~m/m*).
+std::array<std::complex<double>, 3>
+skyrme_rpa_density_6x6(const SkyrmeParams& p, const SkyrmeState& st, double q, double omega,
+                       bool include_current, bool include_q2_grad, double& det_re_out) {
+    using C = std::complex<double>;
+    auto Pn = lindhard_density_moments(q, omega, st.inv_2m_n, st.eta_n, st.T, st.rho_n, st.tau_n);
+    auto Pp = lindhard_density_moments(q, omega, st.inv_2m_p, st.eta_p, st.T, st.rho_p, st.tau_p);
+    std::array<std::array<C, 6>, 6> P{};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            P[i][j] = Pn[i][j];
+            P[i + 3][j + 3] = Pp[i][j];
+        }
+    SkyrmeCouplings c = get_couplings(p);
+    double A[2][2] = {
+        {c.C0_tau + c.C1_tau, c.C0_tau - c.C1_tau},
+        {c.C0_tau - c.C1_tau, c.C0_tau + c.C1_tau}
+    };
+    double Cdr[2][2] = {
+        {c.C0_drho + c.C1_drho, c.C0_drho - c.C1_drho},
+        {c.C0_drho - c.C1_drho, c.C0_drho + c.C1_drho}
+    };
+    auto d2 = skyrme_d2H03(p, st.rho_n, st.rho_p);
+    double Veff[2][2] = {{d2[0], d2[1]}, {d2[2], d2[3]}};
+    if (include_q2_grad) {
+        for (int i = 0; i < 2; ++i)
+            for (int j = 0; j < 2; ++j)
+                Veff[i][j] += (-2.0 * Cdr[i][j] + 0.5 * A[i][j]) * q * q;
+    }
+    double V[6][6] = {};
+    int offs[2] = {0, 3};
+    for (int iq = 0; iq < 2; ++iq)
+        for (int jq = 0; jq < 2; ++jq) {
+            int o1 = offs[iq], o2 = offs[jq];
+            V[o1 + 0][o2 + 0] = Veff[iq][jq];
+            V[o1 + 0][o2 + 2] = A[iq][jq];
+            V[o1 + 1][o2 + 1] = include_current ? (-2.0 * A[iq][jq]) : 0.0;
+            V[o1 + 2][o2 + 0] = A[iq][jq];
+        }
+    std::array<std::array<C, 6>, 6> M{};
+    for (int i = 0; i < 6; ++i)
+        for (int j = 0; j < 6; ++j) {
+            C s = (i == j) ? C(1.0, 0.0) : C(0.0, 0.0);
+            for (int k = 0; k < 6; ++k) s -= P[i][k] * V[k][j];
+            M[i][j] = s;
+        }
+    auto Mc = M;
+    C det(1.0, 0.0);
+    for (int col = 0; col < 6; ++col) {
+        int piv = col;
+        double best = std::abs(Mc[col][col]);
+        for (int r = col + 1; r < 6; ++r) {
+            double v = std::abs(Mc[r][col]);
+            if (v > best) { best = v; piv = r; }
+        }
+        if (piv != col) { std::swap(Mc[col], Mc[piv]); det = -det; }
+        det *= Mc[col][col];
+        if (std::abs(Mc[col][col]) < 1e-30) { det = C(0.0, 0.0); break; }
+        for (int r = col + 1; r < 6; ++r) {
+            C f = Mc[r][col] / Mc[col][col];
+            for (int j = col + 1; j < 6; ++j) Mc[r][j] -= f * Mc[col][j];
+        }
+    }
+    det_re_out = det.real();
+    auto R = solve_6x6_complex(M, P);
+    return {R[0][0], R[0][3], R[3][3]};
+}
+
+// Evaluate 2x2 / 6x6 Skyrme RPA structure factors S_{qq'}(q, omega)
 // channel: 0 = density (S=0), 1 = spin (S=1)
-// mode: 0 = finite-T Skyrme HF+RPA (exact EOS Hessian residual + gradient q^2 in S=0;
-//           zero-range + k_eff^2 + gradient q^2 residual in S=1),
-//       1 = static Landau limit (no q^2 gradient term),
+// mode: 0 = finite-T Skyrme HF+RPA (exact 6x6 current-coupled (rho, j_L, tau_0) + q^2 gradient in S=0;
+//           effective zero-range + <k^2> + q^2 gradient residual in S=1 without spin-current J or tensor terms),
+//       1 = static Landau limit (no q^2 gradient term, no current coupling),
 //       2 = HF mean-field only (no residual V),
-//       3 = inconsistent ablation: bare mass m in Pi_0 with Skyrme m*-derived F0!
+//       3 = inconsistent ablation: bare mass m in Pi_0 (and recomputed eta_q) with Skyrme m*-derived V in BOTH S=0 and S=1
+//           (NOT attributable to F_1 alone!).
 SkyrmeRPAResp skyrme_rpa_nc(const SkyrmeParams& p, const SkyrmeState& st, double q, double omega,
                             int channel, int mode, const std::array<double, 4>& H_eos) {
     double T = st.T;
-    double inv2mn = (mode == 3) ? HBAR2_2M : st.inv_2m_n;
-    double inv2mp = (mode == 3) ? HBAR2_2M : st.inv_2m_p;
-    double eta_n = st.eta_n, eta_p = st.eta_p;
-    if (mode == 3) {
-        // Recompute eta for bare mass at same density
-        double sc = T / HBAR2_2M;
-        eta_n = invert_f12(st.rho_n / (1.0 / (2.0 * PI * PI) * std::pow(sc, 1.5)));
-        eta_p = invert_f12(st.rho_p / (1.0 / (2.0 * PI * PI) * std::pow(sc, 1.5)));
-    }
-    std::complex<double> pi_n = lindhard_nr(q, omega, inv2mn, eta_n, T);
-    std::complex<double> pi_p = lindhard_nr(q, omega, inv2mp, eta_p, T);
-
-    auto fdt = [&](double im_val) {
-        if (std::fabs(omega / T) < 1e-6) {
-            // Smooth limit using exact analytical omega->0 slope of Im Pi
-            double q2_2mn = inv2mn * q * q;
-            double q2_2mp = inv2mp * q * q;
-            (void)q2_2mn; (void)q2_2mp;
-            return -im_val / (PI * (omega / T));
-        }
-        return -im_val / (PI * (1.0 - std::exp(-omega / T)));
-    };
     auto to_resp = [&](std::complex<double> cnn, std::complex<double> cnp, std::complex<double> cpp) {
         SkyrmeRPAResp r{};
         double denom = (std::fabs(omega / T) < 1e-6) ? (PI * (omega / T)) : (PI * (1.0 - std::exp(-omega / T)));
@@ -771,29 +963,41 @@ SkyrmeRPAResp skyrme_rpa_nc(const SkyrmeParams& p, const SkyrmeState& st, double
         r.S_pp = -cpp.imag() / denom;
         r.S_np = -cnp.imag() / denom;
         r.S_V_nc = CV_NC_N * CV_NC_N * r.S_nn + 2.0 * CV_NC_N * CV_NC_P * r.S_np + CV_NC_P * CV_NC_P * r.S_pp;
-        (void)fdt;
         return r;
     };
+
+    if (channel == 0 && mode == 0) {
+        double det_re = 0.0;
+        auto r = skyrme_rpa_density_6x6(p, st, q, omega, true, true, det_re);
+        return to_resp(r[0], r[1], r[2]);
+    }
+
+    double inv2mn = (mode == 3) ? HBAR2_2M : st.inv_2m_n;
+    double inv2mp = (mode == 3) ? HBAR2_2M : st.inv_2m_p;
+    double eta_n = st.eta_n, eta_p = st.eta_p;
+    if (mode == 3) {
+        double sc = T / HBAR2_2M;
+        eta_n = invert_f12(st.rho_n / (1.0 / (2.0 * PI * PI) * std::pow(sc, 1.5)));
+        eta_p = invert_f12(st.rho_p / (1.0 / (2.0 * PI * PI) * std::pow(sc, 1.5)));
+    }
+    std::complex<double> pi_n = lindhard_nr(q, omega, inv2mn, eta_n, T);
+    std::complex<double> pi_p = lindhard_nr(q, omega, inv2mp, eta_p, T);
 
     if (mode == 2) {
         return to_resp(pi_n, {0.0, 0.0}, pi_p);
     }
 
-    // Effective residual interaction matrix V_{qq'} (positive = repulsive in our sign convention:
-    // Pi_RPA = Pi_0 * (1 - V * Pi_0)^{-1}, where Re Pi_0 < 0, so repulsive V > 0 => 1 - V*Pi_0 > 1 => suppressed!)
     double Vnn = 0.0, Vpp = 0.0, Vnp = 0.0;
     SkyrmeCouplings c = get_couplings(p);
     double ra = std::pow(st.rho, p.alpha);
     if (channel == 0) {
-        // Exact density-channel residual matrix from finite-T EOS Hessian minus diag(1/N_q*(T))!
         double Nn_T = -lindhard_nr(1e-4, 0.0, st.inv_2m_n, st.eta_n, T).real();
         double Np_T = -lindhard_nr(1e-4, 0.0, st.inv_2m_p, st.eta_p, T).real();
         double fnn = H_eos[0] - 1.0 / std::max(Nn_T, 1e-30);
         double fnp = H_eos[1];
         double fpp = H_eos[3] - 1.0 / std::max(Np_T, 1e-30);
-        // Add finite-q Skyrme gradient & momentum corrections (Pastore+ 2012 Eq. B4)
-        double dq_IS = (mode == 0) ? (-2.0 * c.C0_drho + 0.5 * c.C0_tau) * q * q : 0.0;
-        double dq_IV = (mode == 0) ? (-2.0 * c.C1_drho + 0.5 * c.C1_tau) * q * q : 0.0;
+        double dq_IS = (mode == 3) ? (-2.0 * c.C0_drho + 0.5 * c.C0_tau) * q * q : 0.0;
+        double dq_IV = (mode == 3) ? (-2.0 * c.C1_drho + 0.5 * c.C1_tau) * q * q : 0.0;
         Vnn = fnn + dq_IS + dq_IV;
         Vpp = fpp + dq_IS + dq_IV;
         Vnp = fnp + dq_IS - dq_IV;
@@ -834,37 +1038,32 @@ SkyrmeRPAResp skyrme_rpa_nc(const SkyrmeParams& p, const SkyrmeState& st, double
     return to_resp(r00, r01, r11);
 }
 
+double cc_Vcc(const SkyrmeParams& p, const SkyrmeState& st, double q, int channel) {
+    SkyrmeCouplings c = get_couplings(p);
+    double ra = std::pow(st.rho, p.alpha);
+    double k2_avg = 0.5 * (std::pow(3.0 * PI * PI * st.rho_n, 2.0 / 3.0) + std::pow(3.0 * PI * PI * st.rho_p, 2.0 / 3.0));
+    double k2_th = 0.5 * (st.tau_n / st.rho_n + st.tau_p / st.rho_p);
+    k2_avg = std::max(k2_avg, k2_th);
+    if (channel == 0) {
+        return 2.0 * (-0.25 * p.t0 * (2.0 * p.x0 + 1.0) - (1.0 / 24.0) * p.t3 * (2.0 * p.x3 + 1.0) * ra
+                      + 2.0 * k2_avg * c.C1_tau + (-2.0 * c.C1_drho + 0.5 * c.C1_tau) * q * q);
+    }
+    return 2.0 * (-0.25 * p.t0 - (1.0 / 24.0) * p.t3 * ra
+                  + 2.0 * k2_avg * c.C1_T + (-2.0 * c.C1_ds + 0.5 * c.C1_T) * q * q);
+}
+
 // Charge-exchange CC RPA response (V^- and A^-) in asymmetric Skyrme matter
-// Exact 1-channel Bethe-Salpeter in isovector charge-exchange channel: Pi_CC = Pi_0 / (1 - V_CC * Pi_0)
-// where V_CC^{S=0} = 2 * f_IV = 2 * (g_0' + mom + dq), matching 2*(f_nn - f_np)/2 in SNM!
+// Effective W_1 + W_2 <k^2> approximation (no spin-current J or tensor terms).
 double skyrme_S_cc(const SkyrmeParams& p, const SkyrmeState& st, double q, double omega,
                    int channel, bool use_rpa, bool include_dm_np, bool include_du) {
     double du = include_du ? (st.U_n - st.U_p) : 0.0;
     double dm = include_dm_np ? DELTA_M_NP : 0.0;
     double omega_eff = omega + du + dm;
     std::complex<double> pi0 = lindhard_cc_nr(q, omega_eff, st.inv_2m_n, st.inv_2m_p, st.eta_n, st.eta_p, st.T);
-    // Detailed-balance factor: omega + mu_n^tot - mu_p^tot = omega_eff + mu_n^kin - mu_p^kin
     double x = (omega_eff + st.T * (st.eta_n - st.eta_p)) / st.T;
     std::complex<double> pi_use = pi0;
     if (use_rpa) {
-        SkyrmeCouplings c = get_couplings(p);
-        double ra = std::pow(st.rho, p.alpha);
-        double k2_avg = 0.5 * (std::pow(3.0 * PI * PI * st.rho_n, 2.0 / 3.0) + std::pow(3.0 * PI * PI * st.rho_p, 2.0 / 3.0));
-        double k2_th = 0.5 * (st.tau_n / st.rho_n + st.tau_p / st.rho_p);
-        k2_avg = std::max(k2_avg, k2_th);
-        double Vcc = 0.0;
-        if (channel == 0) {
-            // Isovector vector (Fermi) channel: V = -0.5 t0(2x0+1) - (1/12) t3(2x3+1) rho^alpha + 4 k^2 C1_tau + 2(-2 C1_drho + 0.5 C1_tau) q^2
-            // Check factor of 2: in SNM, Pi_CC = 2 * Pi_n (if defined per nucleon) or single Pi_n; here our lindhard_cc_nr
-            // has spin degeneracy 2 (matching Pi_n = N_0/2!), so V_CC = 2 * f_IV!
-            Vcc = 2.0 * (-0.25 * p.t0 * (2.0 * p.x0 + 1.0) - (1.0 / 24.0) * p.t3 * (2.0 * p.x3 + 1.0) * ra
-                         + 2.0 * k2_avg * c.C1_tau + (-2.0 * c.C1_drho + 0.5 * c.C1_tau) * q * q);
-        } else {
-            // Isovector axial (Gamow-Teller) channel: V = 2 * g_0'
-            Vcc = 2.0 * (-0.25 * p.t0 - (1.0 / 24.0) * p.t3 * ra
-                         + 2.0 * k2_avg * c.C1_T + (-2.0 * c.C1_ds + 0.5 * c.C1_T) * q * q);
-        }
-        // Check: V_CC * Pi_0 in SNM = (2 * f_IV) * (N_0 / 2) = F_0' (or G_0')!! EXACT!
+        double Vcc = cc_Vcc(p, st, q, channel);
         std::complex<double> denom = 1.0 - Vcc * pi0;
         if (std::abs(denom) < 1e-18) denom = {1e-18, 0.0};
         pi_use = pi0 / denom;
@@ -872,6 +1071,59 @@ double skyrme_S_cc(const SkyrmeParams& p, const SkyrmeState& st, double q, doubl
     double bose = (std::fabs(x) < 1e-6) ? x : (1.0 - std::exp(-x));
     double S = -pi_use.imag() / (PI * bose);
     return std::max(0.0, S);
+}
+
+// Detect genuine non-integrable real poles of 1 - V_CC(q) Re Pi_0(q, w_eff) = 0 along the Im Pi_0 = 0
+// line w_eff = -(mu_n^kin - mu_p^kin) inside the CC kinematic range [q_min(w_0), q_max(w_0)].
+struct CCPoleDiag {
+    double w_eff_im0;
+    double q_min, q_max;
+    double min_eps;
+    double q_at_min;
+    bool pole_crossed;
+    double pole_q_fm1;
+};
+
+CCPoleDiag find_cc_im0_pole(const SkyrmeParams& p, const SkyrmeState& st, double E_nu,
+                            bool include_dm_np, bool include_du, int channel) {
+    double du = include_du ? (st.U_n - st.U_p) : 0.0;
+    double dm = include_dm_np ? DELTA_M_NP : 0.0;
+    double we0 = -(st.eta_n - st.eta_p) * st.T;
+    double w0 = we0 - du - dm;
+    double E_e = E_nu - w0;
+    CCPoleDiag d{we0, 0.0, 0.0, 1e9, 0.0, false, -1.0};
+    if (E_e <= MASS_E) return d;
+    double p_e = std::sqrt(E_e * E_e - MASS_E * MASS_E);
+    d.q_min = std::max(1e-6, std::fabs(E_nu - p_e) / HBARC);
+    d.q_max = (E_nu + p_e) / HBARC;
+    if (d.q_max <= d.q_min) return d;
+    auto eps_fn = [&](double q) {
+        double re_p0 = lindhard_cc_nr(q, we0, st.inv_2m_n, st.inv_2m_p, st.eta_n, st.eta_p, st.T).real();
+        return 1.0 - cc_Vcc(p, st, q, channel) * re_p0;
+    };
+    const int N = 200;
+    double qp = d.q_min;
+    double ep = eps_fn(qp);
+    d.min_eps = ep;
+    d.q_at_min = qp;
+    for (int i = 1; i <= N; ++i) {
+        double qc = d.q_min + (d.q_max - d.q_min) * (static_cast<double>(i) / N);
+        double ec = eps_fn(qc);
+        if (ec < d.min_eps) { d.min_eps = ec; d.q_at_min = qc; }
+        if (!d.pole_crossed && ((ep > 0.0 && ec <= 0.0) || (ep < 0.0 && ec >= 0.0))) {
+            double lo = qp, hi = qc, elo = ep;
+            for (int it = 0; it < 50; ++it) {
+                double mid = 0.5 * (lo + hi);
+                double emid = eps_fn(mid);
+                if ((elo > 0.0 && emid > 0.0) || (elo < 0.0 && emid < 0.0)) { lo = mid; elo = emid; }
+                else { hi = mid; }
+            }
+            d.pole_crossed = true;
+            d.pole_q_fm1 = 0.5 * (lo + hi);
+        }
+        qp = qc; ep = ec;
+    }
+    return d;
 }
 
 // --------------------------------------------------------------------------
@@ -1526,31 +1778,19 @@ struct OpacityOut {
     double mfp_m;       // mean free path in meters (1 / (kappa_trn * 1e15))
 };
 
+const GLQuad& gl128() { static const GLQuad q = make_gl(128); return q; }
+
 OpacityOut nc_opacity_skyrme(const SkyrmeParams& p, const SkyrmeState& st, double E_nu,
-                             int mode, bool use_wm_recoil, const std::array<double, 4>& H_eos) {
-    // mode: 0 = full RPA, 1 = Landau RPA, 2 = HF only, 3 = drop F1 ablation
-    // d(kappa)/d(omega) d(q) = (G_F^2 / (4 pi^2)) * (E'/E) * q * [(1+cos(theta)) S_V + (3-cos(theta)) S_A] * (1 - f_nu(E'))
-    // Here we compute differential opacity WITHOUT neutrino final-state blocking (standard reference opacity sigma*n)
-    // and check factor: integrate over cos(theta) in [-1, 1] and E' = E_nu - omega in [0, E_nu + 12*T]
-    // Using exact kinematics q^2 = E^2 + E'^2 - 2 E E' cos(theta) => q dq = E E' d(cos(theta))!
-    // Check normalization against free neutron at rest (E'=E, S_V = n_n delta(w), S_A = n_n delta(w)):
-    // (G_F^2 / (4 pi)) * E^2 * int_{-1}^1 [cV^2(1+x) + cA^2(3-x)] dx * n_n = (G_F^2 E^2 / (2 pi)) (cV^2 + 3 cA^2) * n_n?
-    // WAIT: recall our free neutron formula: sigma_0 = (G_F^2 E^2 / (4 pi)) * (1 + 3 gA^2) = (G_F^2 E^2 / pi) * (cV^2 + 3 cA^2)!
-    // Check: int_{-1}^1 [cV^2(1+x) + cA^2(3-x)] dx = 2*(cV^2 + 3 cA^2) -> prefactor is G_F^2/(2 pi)!
-    // With q dq / (E E') = dx: dkappa = (G_F^2 / (2 pi)) * E'^2 * (q dq / (E E')) * [(1+x) S_V + (3-x) S_A] dw
-    // = (G_F^2 / (2 pi)) * (E'/E) * q [(1+x) S_V + (3-x) S_A] dq dw (in natural units MeV^5 -> convert via (hbarc)^2)!
-    // Check units: G_F^2 [MeV^-4] * E' [MeV] * q_mev [MeV] * S [fm^-3 MeV^-1] * dq_mev [MeV] * dw [MeV] * (hbarc)^2 [MeV^2 fm^2] = fm^-1!
-    // Wait: (1/E) * E' * q_mev * dq_mev * dw * S = [MeV^3] * [fm^-3 MeV^-1] = [MeV^2 fm^-3]; times G_F^2 [MeV^-4] * (hbarc)^2 [MeV^2 fm^2] = [fm^-1]!
-    // EXACT!! Let's check with E' = E, S_V = cV^2 n_n delta(w):
-    // G_F^2 (hbarc)^2 / (2 pi) * int_0^{2E} q dq (1 + (2E^2-q^2)/(2E^2)) cV^2 n_n = G_F^2 (hbarc)^2 / (2 pi) * E^2 * 2 cV^2 n_n = G_F^2 E^2 (hbarc)^2 / pi * cV^2 n_n! EXACT!
+                             int mode, bool use_wm_recoil, const std::array<double, 4>& H_eos,
+                             int nw = 32, int nq = 16) {
+    // mode: 0 = full RPA (6x6 current-coupled S=0, effective W1+W2<k^2> S=1), 1 = Landau RPA,
+    //       2 = HF only, 3 = bare-mass Pi_0 with m*-derived V in both S=0 and S=1.
     const double pref = (G_F * G_F * HBARC * HBARC) / (2.0 * PI);
     double w_min = -(std::max(10.0 * st.T, 3.0 * E_nu));
     double w_max = E_nu; // E' >= 0
-    // Cluster omega around 0 (where S(q,w) peaks!) using two intervals [w_min, 0] and [0, w_max]
-    const auto& qw = gl32();
-    const auto& qq = gl16();
+    const GLQuad& qw = (nw == 64) ? gl64() : gl32();
+    const GLQuad& qq = (nq == 32) ? gl32() : gl16();
     double ktot = 0.0, ktrn = 0.0;
-    // Include exact effective WM+recoil correction factor R_t(E_nu) on top of RPA ratio when requested
     double wm_tot = 1.0, wm_trn = 1.0;
     if (use_wm_recoil) {
         auto wn = horowitz_R_total(E_nu, M_NUC, CV_NC_N, CA_NC_N, F2_NC_N, +1);
@@ -1596,21 +1836,32 @@ OpacityOut nc_opacity_skyrme(const SkyrmeParams& p, const SkyrmeState& st, doubl
 
 double cc_opacity_skyrme(const SkyrmeParams& p, const SkyrmeState& st, double E_nu, double mu_e,
                          bool use_rpa, bool include_dm_np, bool include_du, bool use_pauli_e,
-                         bool use_wm_recoil) {
+                         bool use_wm_recoil, int nw = 64, int nq = 32) {
     // Charged-current absorption: nu_e + n -> p + e^-
-    // d(kappa) = (G_F^2 cos^2 theta_C (hbarc)^2 / (2 pi)) * (p_e / E_nu) * q_mev * [(1+cos(theta)) S_V + 3 g_A^2 (1 - cos(theta)/3) S_A] * (1 - f_e(E_e)) dq dw
     const double pref = (G_F * G_F * COS_THETA_C * COS_THETA_C * HBARC * HBARC) / (2.0 * PI);
     double du = include_du ? (st.U_n - st.U_p) : 0.0;
     double dm = include_dm_np ? DELTA_M_NP : 0.0;
-    // Peak of S_CC occurs near omega_eff = 0 => omega = -(du + dm), i.e. E_e = E_nu + du + dm!
     double w_center = -(du + dm);
+    double w_im0 = -(st.eta_n - st.eta_p) * st.T - (du + dm);
     double w_max = E_nu - MASS_E; // E_e >= MASS_E
-    double w_min = std::min(w_center - 10.0 * st.T, -E_nu - 6.0 * st.T);
+    double w_min = std::min({w_center - 12.0 * st.T, w_im0 - 10.0 * st.T, -E_nu - 10.0 * st.T});
     if (w_max <= w_min) return 0.0;
-    double w_split = std::clamp(w_center, w_min + 1e-4, w_max - 1e-4);
 
-    const auto& qw = gl32();
-    const auto& qq = gl16();
+    // Split omega panels at w_center (omega_eff = 0), w_im0 (Im Pi_0 = 0),
+    // w_fe (electron Pauli edge E_e = mu_e), and +/- 3*T around w_center so low-density
+    // peaks and sharp Fermi edges converge cleanly.
+    double w_fe = E_nu - mu_e;
+    std::vector<double> wpts = {w_min, w_max};
+    for (double wc : {w_center, w_center - 3.0 * st.T, w_center + 3.0 * st.T,
+                      w_center - st.T, w_center + st.T, w_im0, w_fe}) {
+        if (wc > w_min + 1e-4 && wc < w_max - 1e-4) wpts.push_back(wc);
+    }
+    std::sort(wpts.begin(), wpts.end());
+    std::vector<double> bpts;
+    for (double v : wpts) if (bpts.empty() || v - bpts.back() > 1e-4) bpts.push_back(v);
+
+    const GLQuad& qw = (nw == 128) ? gl128() : ((nw == 64) ? gl64() : gl32());
+    const GLQuad& qq = (nq == 64) ? gl64() : ((nq == 32) ? gl32() : gl16());
     double ktot = 0.0;
     auto integrate_w = [&](double a, double b) {
         if (b <= a + 1e-9) return;
@@ -1625,21 +1876,27 @@ double cc_opacity_skyrme(const SkyrmeParams& p, const SkyrmeState& st, double E_
             if (block < 1e-15) continue;
             double qmin = std::fabs(E_nu - p_e) / HBARC;
             double qmax = (E_nu + p_e) / HBARC;
-            double qm = 0.5 * (qmin + qmax), hq = 0.5 * (qmax - qmin);
+            double qmid_s = 0.5 * (qmin + qmax);
             double s = 0.0;
-            for (std::size_t j = 0; j < qq.x.size(); ++j) {
-                double q = qm + hq * qq.x[j];
-                double q_mev = q * HBARC;
-                double costh = std::clamp((E_nu * E_nu + p_e * p_e - q_mev * q_mev) / (2.0 * E_nu * p_e), -1.0, 1.0);
-                double SV = skyrme_S_cc(p, st, q, w, 0, use_rpa, include_dm_np, include_du);
-                double SA = skyrme_S_cc(p, st, q, w, 1, use_rpa, include_dm_np, include_du);
-                s += hq * qq.w[j] * HBARC * (p_e / E_nu) * q_mev * ((1.0 + costh) * SV + G_A * G_A * (3.0 - costh) * SA);
+            for (int qp = 0; qp < 2; ++qp) {
+                double qa = (qp == 0) ? qmin : qmid_s;
+                double qb = (qp == 0) ? qmid_s : qmax;
+                double qm = 0.5 * (qa + qb), hq = 0.5 * (qb - qa);
+                for (std::size_t j = 0; j < qq.x.size(); ++j) {
+                    double q = qm + hq * qq.x[j];
+                    double q_mev = q * HBARC;
+                    double costh = std::clamp((E_nu * E_nu + p_e * p_e - q_mev * q_mev) / (2.0 * E_nu * p_e), -1.0, 1.0);
+                    double SV = skyrme_S_cc(p, st, q, w, 0, use_rpa, include_dm_np, include_du);
+                    double SA = skyrme_S_cc(p, st, q, w, 1, use_rpa, include_dm_np, include_du);
+                    s += hq * qq.w[j] * HBARC * (p_e / E_nu) * q_mev * ((1.0 + costh) * SV + G_A * G_A * (3.0 - costh) * SA);
+                }
             }
             ktot += hw * qw.w[i] * pref * block * s;
         }
     };
-    integrate_w(w_min, w_split);
-    integrate_w(w_split, w_max);
+    for (std::size_t s = 0; s + 1 < bpts.size(); ++s) {
+        integrate_w(bpts[s], bpts[s + 1]);
+    }
     if (use_wm_recoil) {
         ktot *= horowitz_R_total(E_nu, M_NUC, CV_CC, CA_CC, F2_CC, +1).R_full;
     }
@@ -1761,90 +2018,115 @@ int main(int argc, char** argv) {
     }
     out << "\n  ],\n";
 
-    // 4. Exact numerical finite-T sum rules (CSR, f-sum rule m1, detailed balance, m0)
+    // 4. Exact numerical finite-T sum rules (CSR, f-sum rule m1 with & without current coupling, TRK m1_IV, detailed balance)
     out << "  \"sum_rule_checks\": [\n";
-    struct SRPoint { double rho, T, Yp, q; };
+    struct SRPoint { std::size_t model_idx; double rho, T, Yp, q; };
     const std::vector<SRPoint> sr_pts = {
-        {0.08, 10.0, 0.5, 0.25},
-        {0.16, 10.0, 0.5, 0.30},
-        {0.16, 20.0, 0.3, 0.30},
-        {0.24, 20.0, 0.2, 0.40},
+        {0, 0.08, 10.0, 0.5, 0.25}, // SLy4 inside liquid-gas spinodal (flagged explicitly!)
+        {0, 0.08, 20.0, 0.5, 0.25}, // SLy4 stable sub-saturation (above T_c)
+        {0, 0.16, 10.0, 0.5, 0.30}, // SLy4 symmetric saturation
+        {0, 0.16, 20.0, 0.3, 0.30}, // SLy4 asymmetric saturation
+        {0, 0.24, 20.0, 0.2, 0.40}, // SLy4 dense asymmetric
+        {1, 0.16, 10.0, 0.5, 0.30}, // SLy5
+        {2, 0.16, 10.0, 0.5, 0.30}, // NRAPR
+        {3, 0.16, 10.0, 0.5, 0.30}, // KDE0v1
+        {4, 0.16, 10.0, 0.5, 0.30}, // LNS
+        {5, 0.16, 10.0, 0.5, 0.30}, // SkT1 (m_n* = m_p* = m)
     };
     const auto& sly4 = smodels[0];
     for (std::size_t idx = 0; idx < sr_pts.size(); ++idx) {
         const auto& pt = sr_pts[idx];
+        const auto& smod = smodels[pt.model_idx];
         double rn = pt.rho * (1.0 - pt.Yp), rp = pt.rho * pt.Yp;
-        auto st = skyrme_eos(sly4, rn, rp, pt.T);
-        auto H = skyrme_hessian_T(sly4, rn, rp, pt.T);
-        // Check static finite-T CSR: chi_0(q->0, 0) = -Re Pi_0 matches 1/N_q*(T) (free) and 2x2 RPA matches H^{-1}!
-        double Nn_T = -lindhard_nr(1e-4, 0.0, st.inv_2m_n, st.eta_n, pt.T).real();
-        double Np_T = -lindhard_nr(1e-4, 0.0, st.inv_2m_p, st.eta_p, pt.T).real();
-        double fnn = H[0] - 1.0 / Nn_T, fnp = H[1], fpp = H[3] - 1.0 / Np_T;
-        // Static RPA matrix: (I + diag(N*) * f)^{-1} * diag(N*) must equal H^{-1}!
-        double d00 = 1.0 + Nn_T * fnn, d01 = Nn_T * fnp, d10 = Np_T * fnp, d11 = 1.0 + Np_T * fpp;
-        double dd = d00 * d11 - d01 * d10;
-        double chi_nn = d11 * Nn_T / dd, chi_np = -d01 * Np_T / dd, chi_pp = d00 * Np_T / dd;
+        auto st = skyrme_eos(smod, rn, rp, pt.T);
+        auto H = skyrme_hessian_T(smod, rn, rp, pt.T);
+        double det_static_q0 = 0.0;
+        auto r_stat = skyrme_rpa_density_6x6(smod, st, 1e-3, 0.0, true, true, det_static_q0);
         double dH = H[0] * H[3] - H[1] * H[1];
         double hinv_nn = H[3] / dH, hinv_np = -H[1] / dH, hinv_pp = H[0] / dH;
         double csr_max_rel = std::max({
-            std::fabs(chi_nn - hinv_nn) / std::fabs(hinv_nn),
-            std::fabs(chi_pp - hinv_pp) / std::fabs(hinv_pp),
-            std::fabs(chi_np - hinv_np) / (std::fabs(hinv_nn) + 1e-30)
+            std::fabs(-r_stat[0].real() - hinv_nn) / std::fabs(hinv_nn),
+            std::fabs(-r_stat[2].real() - hinv_pp) / std::fabs(hinv_pp),
+            std::fabs(-r_stat[1].real() - hinv_np) / (std::fabs(hinv_nn) + 1e-30)
         });
+        double det_static_q = 0.0;
+        (void)skyrme_rpa_density_6x6(smod, st, pt.q, 0.0, true, true, det_static_q);
+        bool inside_spinodal = (det_static_q <= 0.0);
 
-        // Compute f-sum rule m1 = int_{-W}^{W} w S_0(q, w) dw vs exact rho_n * q^2 / (2 m_n*)
-        // and detailed-balance ratio S(q, w) / (exp(w/T) S(q, -w)) at w = 15 MeV!
         double w_test = 15.0;
-        auto rp_pos = skyrme_rpa_nc(sly4, st, pt.q, +w_test, 0, 0, H);
-        auto rp_neg = skyrme_rpa_nc(sly4, st, pt.q, -w_test, 0, 0, H);
+        auto rp_pos = skyrme_rpa_nc(smod, st, pt.q, +w_test, 0, 0, H);
+        auto rp_neg = skyrme_rpa_nc(smod, st, pt.q, -w_test, 0, 0, H);
         double db_err_rpa = std::fabs(rp_pos.S_V_nc / (std::exp(w_test / pt.T) * rp_neg.S_V_nc) - 1.0);
+        auto sp_pos = skyrme_rpa_nc(smod, st, pt.q, +w_test, 1, 0, H);
+        auto sp_neg = skyrme_rpa_nc(smod, st, pt.q, -w_test, 1, 0, H);
+        double sa_pos = CA_NC_N * CA_NC_N * sp_pos.S_nn + 2.0 * CA_NC_N * CA_NC_P * sp_pos.S_np + CA_NC_P * CA_NC_P * sp_pos.S_pp;
+        double sa_neg = CA_NC_N * CA_NC_N * sp_neg.S_nn + 2.0 * CA_NC_N * CA_NC_P * sp_neg.S_np + CA_NC_P * CA_NC_P * sp_neg.S_pp;
+        double db_err_spin = std::fabs(sa_pos / (std::exp(w_test / pt.T) * sa_neg) - 1.0);
 
         double m1_exact_n = st.rho_n * st.inv_2m_n * pt.q * pt.q;
         double m1_exact_bare = st.rho_n * HBAR2_2M * pt.q * pt.q;
-        double wmax_sr = st.inv_2m_n * pt.q * pt.q + 14.0 * pt.T + 14.0 * std::sqrt(st.inv_2m_n * pt.q * pt.q * st.T) + 40.0;
+        double m1_bare_is = pt.rho * HBAR2_2M * pt.q * pt.q;
+        double kappa_trk = (M_NUC / (2.0 * HBARC * HBARC)) * (smod.t1 * (1.0 + 0.5 * smod.x1) + smod.t2 * (1.0 + 0.5 * smod.x2)) * pt.rho;
+        double m1_exact_iv = m1_bare_is * (1.0 + (4.0 * rn * rp / (pt.rho * pt.rho)) * kappa_trk);
+        double max_inv2m = std::max(st.inv_2m_n, st.inv_2m_p);
+        double wmax_sr = max_inv2m * pt.q * pt.q + 14.0 * pt.T + 14.0 * std::sqrt(max_inv2m * pt.q * pt.q * pt.T) + 80.0;
         const auto& qsr = gl64();
         double m1_num_hf = 0.0, m0_num_hf = 0.0, m_inv_hf = 0.0;
-        double m1_num_rpa_sn = 0.0, m_inv_rpa_sn = 0.0;
-        // Split [-wmax, 0] and [0, wmax]
-        for (int side = 0; side < 2; ++side) {
-            double a = (side == 0) ? -wmax_sr : 0.0;
-            double b = (side == 0) ? 0.0 : wmax_sr;
+        double m1_num_rpa_is = 0.0, m1_num_rpa_iv = 0.0, m1_num_rpa_nc_is = 0.0;
+        // 6-panel grid resolves sharp isovector zero-sound / GDR-like collective bumps (e.g. NRAPR, SkT1)
+        const std::array<double, 7> sr_panels = {-wmax_sr, -50.0, -20.0, 0.0, 20.0, 50.0, wmax_sr};
+        for (std::size_t sp_i = 0; sp_i + 1 < sr_panels.size(); ++sp_i) {
+            double a = sr_panels[sp_i];
+            double b = sr_panels[sp_i + 1];
             double mid = 0.5 * (a + b), hw = 0.5 * (b - a);
             for (std::size_t i = 0; i < qsr.x.size(); ++i) {
                 double w = mid + hw * qsr.x[i];
                 double wt = hw * qsr.w[i];
-                auto hf = skyrme_rpa_nc(sly4, st, pt.q, w, 0, 2, H);
+                auto hf = skyrme_rpa_nc(smod, st, pt.q, w, 0, 2, H);
                 m0_num_hf += wt * hf.S_nn;
                 m1_num_hf += wt * w * hf.S_nn;
                 if (std::fabs(w) > 1e-7) {
                     m_inv_hf += wt * (1.0 - std::exp(-w / pt.T)) * hf.S_nn / w;
                 }
-                auto rpa = skyrme_rpa_nc(sly4, st, pt.q, w, 0, 0, H);
-                m1_num_rpa_sn += wt * w * (rpa.S_nn + 2.0 * rpa.S_np + rpa.S_pp);
-                if (std::fabs(w) > 1e-7) {
-                    m_inv_rpa_sn += wt * (1.0 - std::exp(-w / pt.T)) * (rpa.S_nn + 2.0 * rpa.S_np + rpa.S_pp) / w;
-                }
+                auto rpa = skyrme_rpa_nc(smod, st, pt.q, w, 0, 0, H);
+                m1_num_rpa_is += wt * w * (rpa.S_nn + 2.0 * rpa.S_np + rpa.S_pp);
+                m1_num_rpa_iv += wt * w * (rpa.S_nn - 2.0 * rpa.S_np + rpa.S_pp);
+                double dummy_det = 0.0;
+                auto r_nc = skyrme_rpa_density_6x6(smod, st, pt.q, w, false, true, dummy_det);
+                double den = (std::fabs(w / pt.T) < 1e-6) ? (PI * (w / pt.T)) : (PI * (1.0 - std::exp(-w / pt.T)));
+                m1_num_rpa_nc_is += wt * w * (-(r_nc[0].imag() + 2.0 * r_nc[1].imag() + r_nc[2].imag()) / den);
             }
         }
         double chi_free_q = -lindhard_nr(pt.q, 0.0, st.inv_2m_n, st.eta_n, pt.T).real();
         double m1_rel_err_hf = std::fabs(m1_num_hf - m1_exact_n) / m1_exact_n;
         double fdt_rel_err_hf = std::fabs(m_inv_hf - chi_free_q) / chi_free_q;
+        double m1_is_rel_err = std::fabs(m1_num_rpa_is - m1_bare_is) / m1_bare_is;
+        double m1_iv_rel_err = std::fabs(m1_num_rpa_iv - m1_exact_iv) / m1_exact_iv;
+        double m1_nc_is_ratio = m1_num_rpa_nc_is / m1_bare_is;
 
-        // Also check CC detailed balance at w = -DELTA_M_NP - (Un-Up) + 10 MeV
-        double w_cc_test = -(st.U_n - st.U_p) - DELTA_M_NP + 10.0;
-        double s_fwd = skyrme_S_cc(sly4, st, pt.q, w_cc_test, 1, true, true, true);
-        // Reverse reaction corresponds to replacing w_eff -> -w_eff and swapping n <-> p
-        double pi_fwd = lindhard_cc_nr(pt.q, w_cc_test + (st.U_n - st.U_p) + DELTA_M_NP, st.inv_2m_n, st.inv_2m_p, st.eta_n, st.eta_p, st.T).imag();
-        double pi_rev = lindhard_cc_nr(pt.q, -(w_cc_test + (st.U_n - st.U_p) + DELTA_M_NP), st.inv_2m_p, st.inv_2m_n, st.eta_p, st.eta_n, st.T).imag();
-        double cc_db_err = std::fabs(pi_fwd + pi_rev) / (std::fabs(pi_fwd) + 1e-300);
-        // Cross-check unequal-mass lindhard_cc_nr Re & Im against equal-mass lindhard_nr!
+        double w_eff_cc = 10.0;
+        double w_cc_test = w_eff_cc - (st.U_n - st.U_p) - DELTA_M_NP;
+        double s_fwd = skyrme_S_cc(smod, st, pt.q, w_cc_test, 1, true, true, true);
+        double vcc_a = cc_Vcc(smod, st, pt.q, 1);
+        auto pi_fwd_c = lindhard_cc_nr(pt.q, w_eff_cc, st.inv_2m_n, st.inv_2m_p, st.eta_n, st.eta_p, st.T);
+        auto pi_rev_c = lindhard_cc_nr(pt.q, -w_eff_cc, st.inv_2m_p, st.inv_2m_n, st.eta_p, st.eta_n, st.T);
+        double cc_db_err = std::fabs(pi_fwd_c.imag() + pi_rev_c.imag()) / (std::fabs(pi_fwd_c.imag()) + 1e-300);
+        auto rpa_fwd = pi_fwd_c / (1.0 - vcc_a * pi_fwd_c);
+        auto rpa_rev = pi_rev_c / (1.0 - vcc_a * pi_rev_c);
+        double x_fwd = (w_eff_cc + pt.T * (st.eta_n - st.eta_p)) / pt.T;
+        double x_rev = (-w_eff_cc + pt.T * (st.eta_p - st.eta_n)) / pt.T;
+        double s_fwd_rpa = -rpa_fwd.imag() / (PI * (1.0 - std::exp(-x_fwd)));
+        double s_rev_rpa = -rpa_rev.imag() / (PI * (1.0 - std::exp(-x_rev)));
+        double db_cc_rpa_err = std::fabs(s_fwd_rpa / (std::exp(x_fwd) * s_rev_rpa) - 1.0);
         auto pi_eq_ref = lindhard_nr(pt.q, w_test, st.inv_2m_n, st.eta_n, pt.T);
         auto pi_cc_lim = lindhard_cc_nr(pt.q, w_test, st.inv_2m_n, st.inv_2m_n * (1.0 + 1e-7), st.eta_n, st.eta_n, pt.T);
         double cc_re_lim_err = std::abs(pi_cc_lim - pi_eq_ref) / (std::abs(pi_eq_ref) + 1e-30);
 
         out << "    {\n"
-            << "      \"rho\": " << jnum(pt.rho) << ", \"T\": " << jnum(pt.T)
-            << ", \"Yp\": " << jnum(pt.Yp) << ", \"q\": " << jnum(pt.q) << ",\n"
+            << "      \"model\": \"" << smod.name << "\", \"rho\": " << jnum(pt.rho)
+            << ", \"T\": " << jnum(pt.T) << ", \"Yp\": " << jnum(pt.Yp) << ", \"q\": " << jnum(pt.q)
+            << ", \"inside_spinodal\": " << (inside_spinodal ? "true" : "false")
+            << ", \"det_static_q\": " << jnum(det_static_q) << ",\n"
             << "      \"csr_2x2_max_rel_err\": " << jnum(csr_max_rel) << ",\n"
             << "      \"m0_hf_nn\": " << jnum(m0_num_hf) << ", \"m0_over_rhon\": " << jnum(m0_num_hf / st.rho_n) << ",\n"
             << "      \"m1_hf_nn\": " << jnum(m1_num_hf) << ", \"m1_exact_mstar\": " << jnum(m1_exact_n)
@@ -1852,12 +2134,51 @@ int main(int argc, char** argv) {
             << "      \"fdt_m_inv_hf\": " << jnum(m_inv_hf) << ", \"chi0_static_q\": " << jnum(chi_free_q)
             << ", \"fdt_hf_rel_err\": " << jnum(fdt_rel_err_hf) << ",\n"
             << "      \"db_nc_rpa_rel_err\": " << jnum(db_err_rpa)
+            << ", \"db_nc_spin_rpa_rel_err\": " << jnum(db_err_spin)
+            << ", \"db_cc_rpa_rel_err\": " << jnum(db_cc_rpa_err)
             << ", \"cc_im_pi_antisym_rel_err\": " << jnum(cc_db_err)
             << ", \"cc_re_lim_rel_err\": " << jnum(cc_re_lim_err)
-            << ", \"S_cc_A_rpa_test\": " << jnum(s_fwd)
-            << ", \"m1_rpa_is_sum\": " << jnum(m1_num_rpa_sn)
-            << ", \"m_inv_rpa_is_sum\": " << jnum(m_inv_rpa_sn) << "\n"
+            << ", \"S_cc_A_rpa_test\": " << jnum(s_fwd) << ",\n"
+            << "      \"m1_rpa_is_sum\": " << jnum(m1_num_rpa_is)
+            << ", \"m1_bare_is_exact\": " << jnum(m1_bare_is)
+            << ", \"m1_rpa_is_rel_err\": " << jnum(m1_is_rel_err)
+            << ", \"m1_rpa_no_curr_is_ratio\": " << jnum(m1_nc_is_ratio)
+            << ", \"m1_rpa_iv_sum\": " << jnum(m1_num_rpa_iv)
+            << ", \"m1_trk_iv_exact\": " << jnum(m1_exact_iv)
+            << ", \"m1_rpa_iv_rel_err\": " << jnum(m1_iv_rel_err) << "\n"
             << "    }" << (idx + 1 < sr_pts.size() ? "," : "") << "\n";
+    }
+    out << "  ],\n";
+
+    // 4b. Continuity check of lindhard_cc_nr equal-mass vs unequal-mass branch with DISTINCT fugacities (eta_n != eta_p)
+    out << "  \"cc_lindhard_continuity_checks\": [\n";
+    struct CCLimCase { const char* label; double q, w_eff, inv_2m, eta_n, eta_p, T, delta; };
+    double i2m_ref = HBAR2_2M / 0.70;
+    auto st_skt1 = skyrme_eos(smodels[5], 0.16 * 0.9, 0.16 * 0.1, 10.0); // SkT1 has m_n* = m_p* = m exactly!
+    const std::vector<CCLimCase> cc_lim_cases = {
+        {"distinct_fug_pos_w",    0.35, +12.0, i2m_ref,          3.5, -0.8, 10.0, 1e-6},
+        {"distinct_fug_neg_w",    0.35, -15.0, i2m_ref,          3.5, -0.8, 10.0, 1e-6},
+        {"distinct_fug_tight",    0.35, +12.0, i2m_ref,          3.5, -0.8, 10.0, 1e-7},
+        {"inverted_fug_pos_w",    0.50, +25.0, i2m_ref,         -0.5,  2.0, 15.0, 1e-6},
+        {"skt1_asym_pos_w",       0.30, +10.0, st_skt1.inv_2m_n, st_skt1.eta_n, st_skt1.eta_p, 10.0, 1e-6},
+        {"skt1_asym_neg_w",       0.30, -18.0, st_skt1.inv_2m_n, st_skt1.eta_n, st_skt1.eta_p, 10.0, 1e-6},
+    };
+    for (std::size_t idx = 0; idx < cc_lim_cases.size(); ++idx) {
+        const auto& tc = cc_lim_cases[idx];
+        auto eq = lindhard_cc_nr(tc.q, tc.w_eff, tc.inv_2m, tc.inv_2m, tc.eta_n, tc.eta_p, tc.T);
+        auto un = lindhard_cc_nr(tc.q, tc.w_eff, tc.inv_2m, tc.inv_2m * (1.0 + tc.delta), tc.eta_n, tc.eta_p, tc.T);
+        double re_err = std::fabs(eq.real() - un.real()) / (std::fabs(eq.real()) + 1e-30);
+        double im_err = std::fabs(eq.imag() - un.imag()) / (std::fabs(eq.imag()) + 1e-30);
+        double abs_err = std::abs(eq - un) / (std::abs(eq) + 1e-30);
+        out << "    {\"case\": \"" << tc.label << "\", \"q\": " << jnum(tc.q)
+            << ", \"w_eff\": " << jnum(tc.w_eff) << ", \"inv_2m\": " << jnum(tc.inv_2m)
+            << ", \"eta_n\": " << jnum(tc.eta_n) << ", \"eta_p\": " << jnum(tc.eta_p)
+            << ", \"T\": " << jnum(tc.T) << ", \"delta_m\": " << jnum(tc.delta)
+            << ", \"re_eq\": " << jnum(eq.real()) << ", \"im_eq\": " << jnum(eq.imag())
+            << ", \"re_uneq\": " << jnum(un.real()) << ", \"im_uneq\": " << jnum(un.imag())
+            << ", \"re_rel_err\": " << jnum(re_err) << ", \"im_rel_err\": " << jnum(im_err)
+            << ", \"abs_rel_err\": " << jnum(abs_err)
+            << "}" << (idx + 1 < cc_lim_cases.size() ? "," : "") << "\n";
     }
     out << "  ],\n";
 
@@ -1902,11 +2223,11 @@ int main(int argc, char** argv) {
                             << ", \"k_hf_trn\": " << jnum(op_hf.kappa_trn)
                             << ", \"k_rpa_trn\": " << jnum(op_rpa.kappa_trn)
                             << ", \"k_landau_trn\": " << jnum(op_lan.kappa_trn)
-                            << ", \"k_dropF1_trn\": " << jnum(op_nof1.kappa_trn)
+                            << ", \"k_bare_m_Pi0_trn\": " << jnum(op_nof1.kappa_trn)
                             << ", \"k_rpa_nowm_trn\": " << jnum(op_rpa_nowm.kappa_trn)
                             << ", \"ratio_rpa_hf\": " << jnum(op_rpa.kappa_trn / std::max(op_hf.kappa_trn, 1e-30))
                             << ", \"ratio_rpa_free\": " << jnum(op_rpa.kappa_trn / std::max(k_free_trn, 1e-30))
-                            << ", \"ratio_dropF1_rpa\": " << jnum(op_nof1.kappa_trn / std::max(op_rpa.kappa_trn, 1e-30))
+                            << ", \"ratio_bare_m_Pi0_rpa\": " << jnum(op_nof1.kappa_trn / std::max(op_rpa.kappa_trn, 1e-30))
                             << ", \"mfp_rpa_m\": " << jnum(op_rpa.mfp_m) << "}";
                     }
                 }
@@ -1915,7 +2236,23 @@ int main(int argc, char** argv) {
     }
     out << "\n  ],\n";
 
-    // 6. Charged-current absorption grid & ablations (Delta m_np=0, Delta U=0, no WM/recoil, RPA vs HF)
+    // 5b. NC quadrature convergence spot-check (SLy4, T=10, Yp=0.1, E_nu=20: 32x16 vs 64x32)
+    out << "  \"nc_convergence_checks\": [\n";
+    for (std::size_t idx = 0; idx < rhos.size(); ++idx) {
+        double rho = rhos[idx], T = 10.0, Yp = 0.1, Enu = 20.0;
+        auto st = skyrme_eos(sly4, rho * (1.0 - Yp), rho * Yp, T);
+        auto H = skyrme_hessian_T(sly4, rho * (1.0 - Yp), rho * Yp, T);
+        auto c32 = nc_opacity_skyrme(sly4, st, Enu, 0, true, H, 32, 16);
+        auto c64 = nc_opacity_skyrme(sly4, st, Enu, 0, true, H, 64, 32);
+        double rel = std::fabs(c64.kappa_trn - c32.kappa_trn) / std::max(c64.kappa_trn, 1e-30);
+        out << "    {\"rho\": " << jnum(rho) << ", \"k_rpa_trn_32x16\": " << jnum(c32.kappa_trn)
+            << ", \"k_rpa_trn_64x32\": " << jnum(c64.kappa_trn)
+            << ", \"rel_diff\": " << jnum(rel)
+            << "}" << (idx + 1 < rhos.size() ? "," : "") << "\n";
+    }
+    out << "  ],\n";
+
+    // 6. Charged-current absorption grid, pole diagnostics, convergence & ablations (Delta m_np=0, Delta U=0, no WM/recoil, RPA vs HF)
     out << "  \"cc_opacity_ablations\": [\n";
     const std::vector<std::array<double, 4>> cc_pts = {
         {0.001,  4.0, 0.30, 15.0},
@@ -1933,13 +2270,22 @@ int main(int argc, char** argv) {
         double mu_e = solve_mu_e(rho * Yp, T);
         double mu_nue_eq = mu_e - (st.mu_n_tot - st.mu_p_tot);
         double mu_nue_no_dm = mu_e - (st.mu_n_nr - st.mu_p_nr);
-        double k_rpa_full   = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  true,  true,  true, true);
-        double k_hf_full    = cc_opacity_skyrme(sly4, st, Enu, mu_e, false, true,  true,  true, true);
-        double k_rpa_no_dm  = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  false, true,  true, true);
-        double k_rpa_no_du  = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  true,  false, true, true);
-        double k_rpa_no_wm  = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  true,  true,  true, false);
-        double k_rpa_no_pb  = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  true,  true,  false, true);
+        auto pole_full_A = find_cc_im0_pole(sly4, st, Enu, true,  true,  1);
+        auto pole_nodu_A = find_cc_im0_pole(sly4, st, Enu, true,  false, 1);
+        double k_hf_full    = cc_opacity_skyrme(sly4, st, Enu, mu_e, false, true,  true,  true, true, 64, 32);
+        double k_rpa_32     = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  true,  true,  true, true, 32, 16);
+        double k_rpa_64     = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  true,  true,  true, true, 64, 32);
+        double k_rpa_128    = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  true,  true,  true, true, 128, 64);
+        double k_rpa_full   = k_rpa_128;
+        double k_rpa_no_dm  = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  false, true,  true, true, 128, 64);
+        double k_rpa_no_du  = pole_nodu_A.pole_crossed ? std::numeric_limits<double>::quiet_NaN()
+                            : cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  true,  false, true, true, 128, 64);
+        double k_rpa_no_wm  = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  true,  true,  true, false, 128, 64);
+        double k_rpa_no_pb  = cc_opacity_skyrme(sly4, st, Enu, mu_e, true,  true,  true,  false, true, 128, 64);
         double k_free_nue   = SIGMA_PREF_CC * (1.0 + 3.0 * G_A * G_A) * Enu * Enu * st.rho_n;
+        double shift_no_du  = pole_nodu_A.pole_crossed ? std::numeric_limits<double>::quiet_NaN()
+                            : (100.0 * (k_rpa_no_du / std::max(k_rpa_full, 1e-30) - 1.0));
+        double rel_64_128   = std::fabs(k_rpa_128 - k_rpa_64) / std::max(k_rpa_128, 1e-30);
         out << "    {\"rho\": " << jnum(rho) << ", \"T\": " << jnum(T) << ", \"Yp\": " << jnum(Yp)
             << ", \"E_nu\": " << jnum(Enu) << ", \"mu_e\": " << jnum(mu_e)
             << ", \"dU_MeV\": " << jnum(st.U_n - st.U_p)
@@ -1953,8 +2299,22 @@ int main(int argc, char** argv) {
             << ", \"k_rpa_no_wm\": " << jnum(k_rpa_no_wm)
             << ", \"k_rpa_no_pauli_e\": " << jnum(k_rpa_no_pb)
             << ", \"ratio_rpa_hf\": " << jnum(k_rpa_full / std::max(k_hf_full, 1e-30))
+            << ", \"rpa_hf_grid_32x16\": " << jnum(k_rpa_32 / std::max(k_hf_full, 1e-30))
+            << ", \"rpa_hf_grid_64x32\": " << jnum(k_rpa_64 / std::max(k_hf_full, 1e-30))
+            << ", \"rpa_hf_grid_128x64\": " << jnum(k_rpa_128 / std::max(k_hf_full, 1e-30))
+            << ", \"rpa_hf_rel_diff_64_vs_128\": " << jnum(rel_64_128)
+            << ", \"full_im0_min_eps_A\": " << jnum(pole_full_A.min_eps)
+            << ", \"full_im0_q_at_min\": " << jnum(pole_full_A.q_at_min)
+            << ", \"full_im0_q_max\": " << jnum(pole_full_A.q_max)
+            << ", \"full_axial_pole_crossed\": " << (pole_full_A.pole_crossed ? "true" : "false")
+            << ", \"full_axial_pole_q_fm1\": " << (pole_full_A.pole_crossed ? jnum(pole_full_A.pole_q_fm1) : "null")
+            << ", \"nodU_im0_min_eps_A\": " << jnum(pole_nodu_A.min_eps)
+            << ", \"nodU_im0_q_at_min\": " << jnum(pole_nodu_A.q_at_min)
+            << ", \"nodU_im0_q_max\": " << jnum(pole_nodu_A.q_max)
+            << ", \"nodU_axial_pole_crossed\": " << (pole_nodu_A.pole_crossed ? "true" : "false")
+            << ", \"nodU_axial_pole_q_fm1\": " << (pole_nodu_A.pole_crossed ? jnum(pole_nodu_A.pole_q_fm1) : "null")
             << ", \"shift_no_dm_pct\": " << jnum(100.0 * (k_rpa_no_dm / std::max(k_rpa_full, 1e-30) - 1.0))
-            << ", \"shift_no_du_pct\": " << jnum(100.0 * (k_rpa_no_du / std::max(k_rpa_full, 1e-30) - 1.0))
+            << ", \"shift_no_du_pct\": " << jnum(shift_no_du)
             << ", \"shift_no_wm_pct\": " << jnum(100.0 * (k_rpa_no_wm / std::max(k_rpa_full, 1e-30) - 1.0))
             << "}" << (idx + 1 < cc_pts.size() ? "," : "") << "\n";
     }

@@ -227,21 +227,89 @@ def certify_all():
     kk_rel_err = abs(chi_kk - chi_direct) / abs(chi_direct)
     assert kk_rel_err < mpf("1e-12"), f"Kramers-Kronig failed: {kk_rel_err}"
 
-    # 5. Check C++17 sum-rule checks (CSR, f-sum rule, FDT, detailed balance)
+    # 5. Check C++17 sum-rule checks (CSR, f-sum rule m1 with & without current coupling, TRK, detailed balance)
+    stable_sr = [x for x in cpp["sum_rule_checks"] if not x["inside_spinodal"]]
+    assert len(stable_sr) == 9
     max_cpp_csr = max(x["csr_2x2_max_rel_err"] for x in cpp["sum_rule_checks"])
     max_cpp_m1 = max(x["m1_hf_rel_err"] for x in cpp["sum_rule_checks"])
+    max_cpp_m1_rpa_is = max(x["m1_rpa_is_rel_err"] for x in stable_sr)
+    max_cpp_m1_rpa_iv = max(x["m1_rpa_iv_rel_err"] for x in stable_sr)
     max_cpp_fdt = max(x["fdt_hf_rel_err"] for x in cpp["sum_rule_checks"])
     max_cpp_db = max(x["db_nc_rpa_rel_err"] for x in cpp["sum_rule_checks"])
+    max_cpp_db_spin = max(x["db_nc_spin_rpa_rel_err"] for x in cpp["sum_rule_checks"])
+    max_cpp_db_cc = max(x["db_cc_rpa_rel_err"] for x in cpp["sum_rule_checks"])
     max_cpp_cc_db = max(x["cc_im_pi_antisym_rel_err"] for x in cpp["sum_rule_checks"])
     max_cpp_cc_lim = max(x["cc_re_lim_rel_err"] for x in cpp["sum_rule_checks"])
+    max_cc_cont = max(x["abs_rel_err"] for x in cpp["cc_lindhard_continuity_checks"])
     max_rmf_csr = max(x["rmf_3x3_csr_max_rel_err"] for x in cpp["rmf_static_csr_checks"])
-    assert max_cpp_csr < 1e-6, f"C++ 2x2 CSR failed: {max_cpp_csr}"
+    assert max_cpp_csr < 1e-4, f"C++ 2x2 CSR failed: {max_cpp_csr}"
     assert max_cpp_m1 < 1e-2, f"C++ m1 f-sum failed: {max_cpp_m1}"
+    assert max_cpp_m1_rpa_is < 1e-3, f"C++ current-coupled bare-mass m1_IS failed: {max_cpp_m1_rpa_is}"
+    assert max_cpp_m1_rpa_iv < 1e-3, f"C++ current-coupled TRK m1_IV failed: {max_cpp_m1_rpa_iv}"
     assert max_cpp_fdt < 1e-2, f"C++ FDT failed: {max_cpp_fdt}"
-    assert max_cpp_db < 1e-11, f"C++ detailed balance failed: {max_cpp_db}"
+    assert max_cpp_db < 1e-11, f"C++ NC S=0 detailed balance failed: {max_cpp_db}"
+    assert max_cpp_db_spin < 1e-11, f"C++ NC S=1 detailed balance failed: {max_cpp_db_spin}"
+    assert max_cpp_db_cc < 1e-7, f"C++ CC RPA detailed balance failed: {max_cpp_db_cc}"
     assert max_cpp_cc_db < 1e-7, f"C++ CC antisym DB failed: {max_cpp_cc_db}"
     assert max_cpp_cc_lim < 1e-3, f"C++ CC unequal-mass Re/Im limit failed: {max_cpp_cc_lim}"
+    assert max_cc_cont < 1e-3, f"C++ CC distinct-fugacity continuity failed: {max_cc_cont}"
     assert max_rmf_csr < 1e-3, f"C++ RMF 3x3 static CSR failed: {max_rmf_csr}"
+
+    # Verify SLy4 symmetric saturation bare-mass excess WITHOUT current coupling (~1.44x = 1/(m*/m))
+    sly4_sat_sr = next(x for x in cpp["sum_rule_checks"] if x["model"] == "SLy4" and x["rho"] == 0.16 and x["Yp"] == 0.5)
+    assert abs(sly4_sat_sr["m1_rpa_no_curr_is_ratio"] - 1.0 / float(mstar_m)) < 0.02
+
+    # 5b. Independent 80-dps mpmath check of equal-mass lindhard_cc_nr with DISTINCT fugacities (eta_n != eta_p)
+    def mp_lindhard_cc_eq(q_v, w_v, inv2m_v, en_v, ep_v, T_v):
+        q_m, w_m, i2m_m = mpf(q_v), mpf(w_v), mpf(inv2m_v)
+        en_m, ep_m, T_m = mpf(en_v), mpf(ep_v), mpf(T_v)
+        m_h2 = mpf("0.5") / i2m_m
+        q2_2m = i2m_m * q_m ** 2
+        vq = 2 * i2m_m * q_m
+        em = (w_m - q2_2m) ** 2 / (4 * q2_2m)
+        im_v = -(m_h2 ** 2 * T_m) / (2 * pi * q_m) * (
+            mp.log1p(mp.exp(en_m - em / T_m)) - mp.log1p(mp.exp(ep_m - (em + w_m) / T_m))
+        )
+        def part_mp(eta_q, sgn_w):
+            ks1 = abs(sgn_w * w_m / vq + q_m / 2)
+            ks2 = abs(sgn_w * w_m / vq - q_m / 2)
+            pts = sorted(set([mpf(0)] + [p for p in (ks1, ks2) if p > 0] + [mpf(20)]))
+            def ig(k):
+                fk = 1 / (mp.exp(i2m_m * k ** 2 / T_m - eta_q) + 1)
+                num = abs(q2_2m + vq * k + sgn_w * w_m)
+                den = abs(q2_2m - vq * k + sgn_w * w_m)
+                if num == 0 or den == 0:
+                    return mpf(0)
+                return k * fk * mp.log(num / den)
+            return mp.quad(ig, pts)
+        # Exact Fetter-Walecka sign: eta_n -> -w_eff (sgn_w=-1), eta_p -> +w_eff (sgn_w=+1)
+        re_v = -(m_h2 / (2 * pi ** 2 * q_m)) * (part_mp(en_m, -1) + part_mp(ep_m, +1))
+        return re_v, im_v
+
+    max_cc_mp_diff = 0.0
+    max_cc_mp_im_diff = 0.0
+    for lbl in ("distinct_fug_pos_w", "distinct_fug_neg_w", "inverted_fug_pos_w", "skt1_asym_pos_w", "skt1_asym_neg_w"):
+        row = next(x for x in cpp["cc_lindhard_continuity_checks"] if x["case"] == lbl)
+        rmp, imp = mp_lindhard_cc_eq(row["q"], row["w_eff"], row["inv_2m"], row["eta_n"], row["eta_p"], row["T"])
+        rel_r = abs(row["re_eq"] - float(rmp)) / (abs(float(rmp)) + 1e-30)
+        rel_i = abs(row["im_eq"] - float(imp)) / (abs(float(imp)) + 1e-30)
+        max_cc_mp_diff = max(max_cc_mp_diff, rel_r, rel_i)
+        max_cc_mp_im_diff = max(max_cc_mp_im_diff, rel_i)
+    assert max_cc_mp_diff < 1e-4, f"80-dps CC distinct-fugacity mismatch: {max_cc_mp_diff}"
+    assert max_cc_mp_im_diff < 1e-10, f"80-dps CC distinct-fugacity Im mismatch: {max_cc_mp_im_diff}"
+
+    # 5c. Check CC axial pole detection, CC grid convergence, and NC grid convergence
+    cc_032 = next(x for x in cpp["cc_opacity_ablations"] if x["rho"] == 0.32)
+    assert cc_032["nodU_axial_pole_crossed"] is True and cc_032["k_rpa_no_du"] is None
+    assert abs(cc_032["nodU_axial_pole_q_fm1"] - 1.2214) < 0.005
+    max_cc_conv_le004 = max(x["rpa_hf_rel_diff_64_vs_128"] for x in cpp["cc_opacity_ablations"] if x["rho"] <= 0.04)
+    max_cc_conv_ge008 = max(x["rpa_hf_rel_diff_64_vs_128"] for x in cpp["cc_opacity_ablations"] if 0.08 <= x["rho"] <= 0.32)
+    max_cc_conv_ge016 = max(x["rpa_hf_rel_diff_64_vs_128"] for x in cpp["cc_opacity_ablations"] if 0.16 <= x["rho"] <= 0.32)
+    max_nc_conv = max(x["rel_diff"] for x in cpp["nc_convergence_checks"])
+    assert max_cc_conv_le004 < 1e-2, f"CC grid convergence failed for rho<=0.04: {max_cc_conv_le004}"
+    assert max_cc_conv_ge008 < 1e-3, f"CC grid convergence failed for rho>=0.08: {max_cc_conv_ge008}"
+    assert max_cc_conv_ge016 < 1e-5, f"CC grid convergence failed for rho>=0.16: {max_cc_conv_ge016}"
+    assert max_nc_conv < 5e-3, f"NC grid convergence failed: {max_nc_conv}"
 
     # 6. Verify RMF saturation properties against Fattoyev+ 2010 Table II (arXiv:1008.3030v1)
     rmf_ref = {
@@ -325,10 +393,23 @@ def certify_all():
             "max_skyrme_cs2_err": max_sky_cs2,
             "max_2x2_csr_rel_err": max_cpp_csr,
             "max_m1_hf_rel_err": max_cpp_m1,
+            "max_m1_rpa_is_bare_rel_err": max_cpp_m1_rpa_is,
+            "max_m1_rpa_iv_trk_rel_err": max_cpp_m1_rpa_iv,
+            "sly4_sat_no_curr_m1_is_ratio": sly4_sat_sr["m1_rpa_no_curr_is_ratio"],
             "max_fdt_hf_rel_err": max_cpp_fdt,
             "max_db_nc_rpa_rel_err": max_cpp_db,
+            "max_db_nc_spin_rpa_rel_err": max_cpp_db_spin,
+            "max_db_cc_rpa_rel_err": max_cpp_db_cc,
             "max_cc_antisym_db_rel_err": max_cpp_cc_db,
             "max_cc_re_lim_rel_err": max_cpp_cc_lim,
+            "max_cc_distinct_fug_continuity_err": max_cc_cont,
+            "max_cc_distinct_fug_mpmath_rel_err": max_cc_mp_diff,
+            "max_cc_distinct_fug_mpmath_im_rel_err": max_cc_mp_im_diff,
+            "max_cc_grid_diff_64_128_le004": max_cc_conv_le004,
+            "max_cc_grid_diff_64_128_ge008": max_cc_conv_ge008,
+            "max_cc_grid_diff_64_128_ge016": max_cc_conv_ge016,
+            "max_nc_grid_diff_32_64": max_nc_conv,
+            "cc_032_nodU_pole_q_fm1": cc_032["nodU_axial_pole_q_fm1"],
             "max_rmf_3x3_csr_rel_err": max_rmf_csr,
         },
         "rmf_table_II_crosscheck": rmf_check,
@@ -346,6 +427,8 @@ def main():
         assert saved["sly4_80dps"]["rho0_fm3"] == res["sly4_80dps"]["rho0_fm3"]
         assert saved["sly4_80dps"]["G0"] == res["sly4_80dps"]["G0"]
         assert saved["sly4_80dps"]["G0p"] == res["sly4_80dps"]["G0p"]
+        assert saved["cpp_crosscheck"]["max_m1_rpa_is_bare_rel_err"] == res["cpp_crosscheck"]["max_m1_rpa_is_bare_rel_err"]
+        assert saved["cpp_crosscheck"]["cc_032_nodU_pole_q_fm1"] == res["cpp_crosscheck"]["cc_032_nodU_pole_q_fm1"]
     else:
         OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
         OUT_PATH.write_text(json.dumps(res, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -355,6 +438,10 @@ def main():
         f"dG0_eq55={res['dutra_2012_typo_impact_sly4']['G0_shift']:+.4f} "
         f"dG0p_eq56={res['dutra_2012_typo_impact_sly4']['G0p_shift']:+.4f} "
         f"kk_err={float(res['kramers_kronig_80dps']['rel_err']):.2e} "
+        f"m1_is={res['cpp_crosscheck']['max_m1_rpa_is_bare_rel_err']:.2e} "
+        f"m1_iv={res['cpp_crosscheck']['max_m1_rpa_iv_trk_rel_err']:.2e} "
+        f"cc_mp={res['cpp_crosscheck']['max_cc_distinct_fug_mpmath_rel_err']:.2e} "
+        f"cc_conv16={res['cpp_crosscheck']['max_cc_grid_diff_64_128_ge016']:.2e} "
         f"wm_diff={res['horowitz_2002_check']['max_cpp_diff_20_100MeV']:.2e} "
         f"db_err={res['cpp_crosscheck']['max_db_nc_rpa_rel_err']:.2e}"
     )

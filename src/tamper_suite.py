@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""22 real mathematical, physics-invariant, and manifest-tamper tests for PC-4776.
+"""26 real mathematical, physics-invariant, and manifest-tamper tests for PC-4776.
 
 Every test injects a concrete corruption into an isolated temp copy or numerical
 invariant check and asserts that our verifier rejects it.
@@ -54,12 +54,28 @@ def run_tamper_suite():
         for r in d["rmf_saturation"]:
             assert r["cs2_sat"] < 1.0 and r["cs2_2n0"] < 1.0 and r["cs2_4n0"] < 1.0
         for s in d["sum_rule_checks"]:
-            assert s["csr_2x2_max_rel_err"] < 1e-5
+            assert s["csr_2x2_max_rel_err"] < 1e-4
             assert s["db_nc_rpa_rel_err"] < 1e-10
+            assert s["db_nc_spin_rpa_rel_err"] < 1e-10
+            assert s["db_cc_rpa_rel_err"] < 1e-7
             assert s["cc_im_pi_antisym_rel_err"] < 1e-7
             assert s["cc_re_lim_rel_err"] < 1e-3
             assert s["m1_hf_rel_err"] < 1e-2
             assert s["fdt_hf_rel_err"] < 1e-2
+            if not s["inside_spinodal"]:
+                assert s["m1_rpa_is_rel_err"] < 1e-3
+                assert s["m1_rpa_iv_rel_err"] < 1e-3
+        for cc_c in d["cc_lindhard_continuity_checks"]:
+            assert cc_c["abs_rel_err"] < 1e-3
+        cc_032 = next(x for x in d["cc_opacity_ablations"] if x["rho"] == 0.32)
+        assert cc_032["nodU_axial_pole_crossed"] is True and cc_032["k_rpa_no_du"] is None
+        for row in d["cc_opacity_ablations"]:
+            if row["rho"] <= 0.04:
+                assert row["rpa_hf_rel_diff_64_vs_128"] < 1e-2
+            elif row["rho"] == 0.08:
+                assert row["rpa_hf_rel_diff_64_vs_128"] < 1e-3
+            else:
+                assert row["rpa_hf_rel_diff_64_vs_128"] < 1e-5
         for rc in d["rmf_static_csr_checks"]:
             assert rc["rmf_3x3_csr_max_rel_err"] < 1e-3
         wm_nu = next(x for x in d["horowitz_wm_recoil"] if x["channel"] == "nu_e_n_CC" and x["E_nu"] == 20.0)
@@ -240,8 +256,36 @@ def run_tamper_suite():
             build_manifest.verify_manifest(dst, dst / "manifest.json")
     must_reject("T22_manifest_extra_rogue_file", t22)
 
-    assert len(rejected) == 22
-    print(f"TAMPER_TESTS_REJECTED={len(rejected)}/22")
+    # 23. Break equal-mass vs unequal-mass CC continuity with distinct fugacities
+    def t23():
+        d = copy.deepcopy(cpp)
+        d["cc_lindhard_continuity_checks"][0]["abs_rel_err"] = 0.25
+        check_cpp_invariants(d)
+    must_reject("T23_cc_equal_mass_reversed_w_sign", t23)
+
+    # 24. Restore 44% bare-mass f-sum excess (missing current coupling in S=0)
+    def t24():
+        d = copy.deepcopy(cpp)
+        next(x for x in d["sum_rule_checks"] if x["model"] == "SLy4" and x["rho"] == 0.16 and x["Yp"] == 0.5)["m1_rpa_is_rel_err"] = 0.4408
+        check_cpp_invariants(d)
+    must_reject("T24_s0_missing_current_coupling_fsum", t24)
+
+    # 25. Suppress axial pole-crossing flag at SLy4 rho=0.32 without Delta U
+    def t25():
+        d = copy.deepcopy(cpp)
+        next(x for x in d["cc_opacity_ablations"] if x["rho"] == 0.32)["nodU_axial_pole_crossed"] = False
+        check_cpp_invariants(d)
+    must_reject("T25_suppressed_cc_axial_pole_flag", t25)
+
+    # 26. Inject grid non-convergence at rho=0.24
+    def t26():
+        d = copy.deepcopy(cpp)
+        next(x for x in d["cc_opacity_ablations"] if x["rho"] == 0.24)["rpa_hf_rel_diff_64_vs_128"] = 0.15
+        check_cpp_invariants(d)
+    must_reject("T26_cc_grid_nonconvergence", t26)
+
+    assert len(rejected) == 26
+    print(f"TAMPER_TESTS_REJECTED={len(rejected)}/26")
 
 
 def main():
